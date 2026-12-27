@@ -1,4 +1,4 @@
-name: Build SmartEVSE Loxone compile check
+name: Build SmartEVSE Loxone LAN candidate
 on:
   push:
     branches: [loxone-build]
@@ -14,10 +14,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compile (all Modbus writes disabled)
-        run: python build_loxone.py --compile-check
+      - name: Host protocol and subnet tests
+        run: |
+          bash loxone_dev/tests/run_full.sh
+          bash loxone_dev/tests/run_lease.sh
+          bash loxone_dev/tests/check_adapter_syntax.sh
+          bash loxone_dev/tests/run_writer.sh
+          python loxone_dev/tests/check_full_gate.py
+      - name: Compile ESP32 LAN development image
+        run: python build_loxone.py
       - uses: actions/upload-artifact@v4
         with:
-          name: SmartEVSE-3.11.4-Loxone-compile-check-DO-NOT-INSTALL
+          name: SmartEVSE-3.11.4-Loxone-LAN-BENCH-TEST-ONLY
           path: BUILD_OUTPUT/**/*
           if-no-files-found: error

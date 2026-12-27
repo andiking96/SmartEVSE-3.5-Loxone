@@ -1,6 +1,6 @@
 # SmartEVSE v3.11.4 · Loxone Strom- und Phasensteuerung
 
-**Stand: Quellcode mit automatisiertem Zielbuild. Keine neue kompilierte oder für den realen Ladebetrieb freigegebene Firmware im ZIP.**
+**Stand: LAN-Prüfstands-Kandidat. Kein für den realen Ladebetrieb freigegebenes Release.**
 
 Die ursprüngliche Hardware- und Firmware-Basis bleibt dingo35/SmartEVSE-3.5, v3.11.4. Dieser zusätzliche Build ist auf die bekannte Installation zugeschnitten: festes Typ-2-Kabel, 11-kW-Wallbox, CH390D/EtherLCD, Eastron SDM630-Modbus-MID V3 als EV-Zähler an RS485, installierte DC-RCM-Erkennung, RFID, Phasenumschaltung, keine Sensorbox. Modbus TCP auf Ethernet-Port 502, Unit 1. Kein MQTT in den Loxone-Profilen. Upstream OCPP bleibt in der Wallbox. Das neue Profil heißt `loxone`. Der frühere Watt-Sollwert-/Automatik-Kandidat ist durch diese Variante ersetzt. Die Register 100/107 sind jetzt wieder in 0,1 A. Ältere Testprofile besitzen weniger Funktionen; **Registerlisten nicht vermischen**.
 
@@ -8,11 +8,11 @@ Die ursprüngliche Hardware- und Firmware-Basis bleibt dingo35/SmartEVSE-3.5, v3
 
 1. Das Archiv vollständig in einen normalen Ordner entpacken. Python 3 und Internetzugang für die Toolchain sind nötig.
 2. Unter Windows `BUILD_WINDOWS.cmd` starten. Unter Linux/macOS `python3 build_loxone.py`.
-3. Feste IPv4-Adresse des **Loxone Miniservers** eingeben (nicht Wallbox-IP).
+3. Es wird keine feste Miniserver-IP benötigt. Die Wallbox verwendet die vom Ethernet-Netz bezogene Subnetzmaske.
 4. Das Skript richtet eine eigene PlatformIO-Umgebung ein, lädt die Upstream-Toolchain/Abhängigkeiten und kompiliert das Profil. Das originale SDK-Patch-Skript arbeitet nur in dieser isolierten PlatformIO-Installation.
 5. Nur nach erfolgreichem Build wird in `BUILD_OUTPUT/<Zeitstempel>/` eine `firmware.bin` und `BUILD_INFO.txt` mit gemessener Binärgröße, Slotreserve und SHA256 abgelegt. Das Buildskript prüft den Image-Header und das konservative OTA-Größenlimit und führt **keinen Upload** aus. Diese einfachen Dateiprüfungen ersetzen nicht die Zielhardware-Validierung.
 
-GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch einen Prüfbuild mit gesperrtem Modbus-Schreibzugriff (0.0.0.0). Das öffentliche Artifact dient nur zur Prüfung von Compiler und Speicherbedarf, nicht zur Installation oder Ladesteuerung. Für einen privaten Prüfstands-Build mit aktivem Loxone-Zugriff das lokale Build-Skript mit der festen Miniserver-IP verwenden. Es handelt sich nicht um ein offiziell signiertes Release. Das Original-Release eignet sich als getrennte Rückfallversion; es ist nicht Bestandteil des neuen Kandidaten.
+GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch den LAN-Prüfstands-Kandidaten nach PC-Protokolltests. Das Artifact enthält die unsignierte Entwicklungsdatei firmware.bin und den Buildbericht. Es enthält keine private Miniserver- oder Wallbox-IP. Das Original-Release eignet sich als getrennte Rückfallversion; es ist nicht Bestandteil des neuen Kandidaten.
 
 ## Konzeption der Ladesteuerung
 
@@ -21,7 +21,7 @@ GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch einen Prüfbu
 - Bei einer geänderten Phasenanforderung wird zunächst die Ladefreigabe der alten Lease gesperrt. Die neue Auswahl wird erst mit neuem Commit gültig.
 - Nur die vorhandene STATE_C1/B1-Sequenz und ursprünglichen Zustände verwenden, keine direkte Modbus-Schützsteuerung. Phase wird im vorhandenen A/B1-Zustand gewählt; bei Abweichung im Ladezustand wird das Laden pausiert. Die tatsächliche Kontaktorsequenz ist nicht am Gerät geprüft.
 - Maximal 16 A pro Phase; niedrigerer konfigurierter Maximalstrom und andere ursprüngliche Bedingungen gelten weiter. Zulässiger Stromwert: 0 (Ladepause) oder 60–160 in 0,1 A.
-- RFID in Modus Lox/OCPP: ohne OCPP wird ausschließlich bei physisch gelesener Karte ein neuer 32-Bit-Ereigniswert und die UID an den zugelassenen Miniserver geliefert; Loxone prüft die UID und bestätigt den konkreten Ereigniswert. Ein neuer Kartenlesevorgang invalidiert die alte Freigabe. Lokal gespeicherte Autorisierungen sind im Loxone-Modus nicht ausschlaggebend. Beim Abziehen wird die Freigabe verworfen. Lokaler OFF/PAUSE bleibt wirksam; Loxone hebt den lokalen Stopp mit demselben Ereignis nicht automatisch auf.
+- RFID in Modus Lox/OCPP: ohne OCPP wird ausschließlich bei physisch gelesener Karte ein neuer 32-Bit-Ereigniswert und die UID für Clients im lokalen Ethernet-Subnetz bereitgestellt; Loxone prüft die UID und bestätigt den konkreten Ereigniswert. Ein neuer Kartenlesevorgang invalidiert die alte Freigabe. Lokal gespeicherte Autorisierungen sind im Loxone-Modus nicht ausschlaggebend. Beim Abziehen wird die Freigabe verworfen. Lokaler OFF/PAUSE bleibt wirksam; Loxone hebt den lokalen Stopp mit demselben Ereignis nicht automatisch auf.
 - Mit OCPP aktiv bleibt die ursprüngliche Autorisierung direkt am Controller (RFID/OCPP). Loxone übergibt weiterhin das Ladestrom, gewünschte Phasenzahl und die zyklische Freigabe; es kann keine OCPP-Autorisierung ersetzen. Register 101/102 sind dann mit 0 zu befüllen.
 - Loxone-Ausfall: Die 10-s-Lease ist flüchtig, bei Link-/IP-Wechsel oder Ablauf wird neu armiert. Der vorhandene Stopppfad wird angefordert. Das bedeutet NICHT, dass die physische Abschaltzeit bereits gemessen wurde.
 - WLAN-Fallback/Betrieb und automatische upstream-Firmware-Updates im Komplettprofil deaktiviert; die vom Original benötigte kurze WiFi-Stack-Initialisierung beim Boot bleibt. OCPP/HTTP/TLS und der vorhandene LAN-Treiber bleiben erhalten.
@@ -31,13 +31,13 @@ GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch einen Prüfbu
 
 Siehe `loxone_dev/REGISTER_LOXONE.csv` (0-basierte Adressen, Unit 1, keine offizielle importierbare Loxone-Vorlage). Der Miniserver ist Modbus-TCP-Client. Die offizielle Loxone-Dokumentation erklärt die gerätespezifische I/O-Konfiguration: https://www.loxone.com/dede/kb/kommunikation-mit-modbus-tcp/
 
-- Lesen: FC03/FC04, z.B. Status 0/1, tatsächliche Zählerleistung 13, RFID-Ereignis 30–37. RFID-Information nur vom konfigurierten Miniserver lesbar. Für das Ereignis beide UINT16-Wörter separat nutzen (High zuerst), damit kein Vorzeichen- oder Rundungsproblem bei 32-Bit-Datentypen entsteht.
+- Lesen: FC03/FC04, z.B. Status 0/1, tatsächliche Zählerleistung 13, RFID-Ereignis 30–37. RFID-Information für Clients im direkt angeschlossenen Ethernet-Subnetz lesbar. Für das Ereignis beide UINT16-Wörter separat nutzen (High zuerst), damit kein Vorzeichen- oder Rundungsproblem bei 32-Bit-Datentypen entsteht.
 - Schreiben: FC06 oder FC16. 100 = Strom (0,1 A); 101 und 102 = Ereignis High/Low; 103 = Freigabe 0/1; 104 = Lebenszeichen/Commit (UINT16); 110 = Phasenanforderung 1/3 (UINT16); 111 = bestätigte Phasenanforderung (R).
 - Bei FC06 erst 110,100,101,102,103 schreiben, anschließend 104 mit neuem Wert. Bei FC16 zuerst 110 separat, dann ab 100 alle fünf Worte gemeinsam. Nach Timeout/Boot/Linkwechsel oder neuem Kartenereignis müssen alle fünf Eingaben erneut vor dem Commit gesetzt werden. Die Phasenanforderung muss auch beim ersten Start explizit gesetzt sein. Im normalen Betrieb etwa alle 2 s erneuern. Der Wert von 104 muss dabei wechseln (z.B. aufwärtszählend, Überlauf nach 65535). Doppelter Wert verlängert die Lease nicht.
 - Ohne OCPP: erst bei neuem gültigem Karten-Ereignis 30/31, UID und Gültigkeit lesen, UID in Loxone prüfen. Nur bestätigten, aktuellen Ereigniswert nach 101/102 kopieren und 103=1 setzen. Alte Ereigniswerte niemals automatisch auf neue UID übernehmen.
 - Mit OCPP: 101=0 und 102=0; 103=1 als zusätzliche Leistungsfreigabe, solange externe Laststeuerung erlaubt. OCPP selbst autorisiert.
 - 100=0 oder 103=0 reduziert die Lease sofort auf 0. Eine geänderte Phasenanforderung 110 sperrt die alte Ladefreigabe bis zum neuen Commit. Werte 105–109 sowie 111 sind Lease-Status, kein Nachweis geschlossener/geöffneter Kontakte. Register 7 zeigt die lokale Phasenauswahl, ebenfalls keine Schützrückmeldung.
-- IP-Filter beschränkt Schreibzugriff und UID-Lesen, ersetzt aber keine kryptografische Authentifizierung. Modbus TCP im vertrauenswürdigen, abgegrenzten LAN betreiben, kein Portforwarding.
+- Jeder IPv4-Client im direkt angeschlossenen Ethernet-Subnetz kann lesen und grundsätzlich auch schreiben. Ein Host erhält bei der ersten erfolgreichen Schreiboperation eine 10-s-Steuerlease, die nur ein gültiger Commit verlängert. Andere Hosts erhalten währenddessen Modbus-Ausnahme 6 (busy), damit deren Teilbefehle nicht gemischt werden. Nach Ablauf kann jeder lokale Host mit vollständig neu bereitgestellten Befehlen übernehmen; Register 104 lesen und einen anderen Sequenzwert senden. Kein Passwort und keine kryptografische Modbus-Authentifizierung: Jeder lokale Host kann auch RFID-Ereignisse lesen und bestätigen. Nur im vertrauenswürdigen, abgegrenzten LAN ohne Portforwarding betreiben. Ein Proxy/NAT, der Anfragen mit lokaler IP weiterleitet, wird vom Subnetzfilter nicht erkannt.
 
 ## Voraussetzungen vor jeder Inbetriebnahme
 
@@ -47,6 +47,6 @@ Die komplette Kompilierung, Flash/RAM-Messung, Start-/Stopp-/Phasenwechsel-Seque
 
 ## Nachweise / Speicher
 
-`loxone_dev/TEST_RESULTS_PHASECONTROL.txt`: Protokoll-, Lease-, Regelungs- und Gate-Tests auf dem PC sowie Syntaxprüfung des Mongoose-Adapters mit ESP32-Stubs. Keine ESP32-Kompilierung, keine Laufzeitmessungen. Original-Release v3.11.4: 1.516.240 B in Slot 1.769.472 B (247,3 KiB Reserve). Die tatsächlich kompilierte neue Firmwaregröße ist noch nicht gemessen. Gesamter Flash- und RAM-Bedarf des neuen Zielbuilds ist noch unbekannt.
+`loxone_dev/TEST_RESULTS_PHASECONTROL.txt`: Protokoll-, Lease-, Regelungs- und Gate-Tests auf dem PC sowie Syntaxprüfung des Mongoose-Adapters mit ESP32-Stubs. Keine ESP32-Kompilierung, keine Laufzeitmessungen. Original-Release v3.11.4: 1.516.240 B in Slot 1.769.472 B (247,3 KiB Reserve). Die Messwerte für die LAN-Variante werden im GitHub-Actions-Buildlog sowie in BUILD_INFO.txt dokumentiert. Laufzeit-Heap und Hardwareverhalten bleiben ungemessen.
 
 Die vorherigen README-Dateien und Testberichte dokumentieren ältere Testprofile. Diese Datei und REGISTER_LOXONE.csv sind für das neue Profil maßgeblich.

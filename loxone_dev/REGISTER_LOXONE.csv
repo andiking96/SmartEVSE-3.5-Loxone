@@ -18,8 +18,8 @@ Adresse;Worte;Typ;Zugriff;Einheit;Beschreibung
 27;1;UINT16;R;0/1;RCM konfiguriert (kein Funktionsnachweis)
 28;1;UINT16;R;0/1;OCPP-Modus aktiv
 29;1;UINT16;R;Phasen;Übernommene externe Phasenanforderung
-30;1;UINT16;R;;RFID Ereignis High (nur Miniserver)
-31;1;UINT16;R;;RFID Ereignis Low (nur Miniserver)
+30;1;UINT16;R;;RFID Ereignis High (lokales Ethernet-Subnetz)
+31;1;UINT16;R;;RFID Ereignis Low (lokales Ethernet-Subnetz)
 32;1;UINT16;R;Bytes;UID-Länge (4/6/7)
 33;4;UINT16;R;;UID (Bytefolge High/Low pro Wort; Nullpadding)
 37;1;UINT16;R;0/1;RFID-Ereignis gültig

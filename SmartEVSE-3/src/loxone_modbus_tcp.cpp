@@ -20,7 +20,7 @@
 #include "loxone_lease_protocol.h"
 #include "loxone_limiter_esp.h"
 #if defined(LOXONE_COMPLETE)
-#include "loxone_build_config.h"
+#include "loxone_writer.h"
 #endif
 #include "freertos/FreeRTOS.h"
 #endif
@@ -51,14 +51,22 @@ static portMUX_TYPE requestMux = portMUX_INITIALIZER_UNLOCKED;
 static loxone_limiter::Lease loxoneLeaseRequest;
 static LoxoneLanEndpoint requestEndpoint = {0, 0};
 #if defined(LOXONE_COMPLETE)
-static const uint8_t writerIP[] = {LOXONE_MINISERVER_IPV4};
-static_assert(sizeof(writerIP) == 4, "Expected IPv4 bytes");
+static loxone_limiter::WriterClaim writerClaim;
 static uint32_t tagEvent = 0;
 static uint8_t tagBytes[7] = {}, tagLength = 0;
 static bool tagValid = false;
-static bool writerAllowed(const mg_connection* c) {
-    return !c->rem.is_ip6 && (writerIP[0] || writerIP[1] || writerIP[2] || writerIP[3]) &&
-        memcmp(c->rem.ip, writerIP, 4) == 0;
+static bool writerAllowed(const mg_connection* c, const LoxoneLanEndpoint& endpoint) {
+    return !c->rem.is_ip6 && endpoint.localPeer(c->rem.ip);
+}
+static uint32_t writerAddress(const mg_connection* c) {
+    uint32_t ip; memcpy(&ip, c->rem.ip, sizeof(ip)); return ip;
+}
+// Called only with a validated complete ADU. 6 = server device busy.
+static size_t busyReply(const uint8_t* in, uint8_t* out) {
+    if (in[6] != UNIT_ID) return 0;
+    memcpy(out, in, 4);
+    out[4]=0; out[5]=3; out[6]=in[6]; out[7]=in[7]|0x80; out[8]=6;
+    return 9;
 }
 #endif
 static bool meterSeen = false;
@@ -68,8 +76,14 @@ static uint32_t meterAt = 0;
 static void syncRequest(LoxoneLanEndpoint endpoint, uint32_t now) {
     if (!endpoint.ready() || !requestEndpoint.same(endpoint)) {
         loxoneLeaseRequest.invalidate();
+#if defined(LOXONE_COMPLETE)
+        writerClaim.clear();
+#endif
         requestEndpoint = endpoint;
     }
+#if defined(LOXONE_COMPLETE)
+    if (writerClaim.expire(now)) loxoneLeaseRequest.invalidate();
+#endif
     loxoneLeaseRequest.tick(now);
 }
 #endif
@@ -132,6 +146,9 @@ void handle(mg_connection* c, int ev, void*) {
 #endif
     }
     if (ev == MG_EV_ACCEPT) {
+#if defined(LOXONE_COMPLETE)
+        if (!writerAllowed(c, bound)) { c->is_closing = 1; return; }
+#endif
         unsigned clients = 0;
         for (auto* p = c->mgr->conns; p; p = p->next)
             if (p->fn == handle && p->is_accepted && !p->is_closing) ++clients;
@@ -163,12 +180,14 @@ void handle(mg_connection* c, int ev, void*) {
         uint8_t out[MAX_ADU];
 #if defined(LOXONE_LIMITER_TEST)
         auto snapshot = sample();
+        const auto endpoint = ch390_lan_endpoint();
 #if defined(LOXONE_COMPLETE)
-        if (!writerAllowed(c)) {
+        // RFID and write access are confined to the directly attached subnet.
+        const bool localWriter = writerAllowed(c, endpoint);
+        if (!localWriter) {
             for (unsigned i=30;i<=37;i++) snapshot.available[i] = false;
         }
 #endif
-        const auto endpoint = ch390_lan_endpoint();
         portENTER_CRITICAL(&requestMux);
         const uint32_t now = millis();
         syncRequest(endpoint, now);
@@ -176,12 +195,25 @@ void handle(mg_connection* c, int ev, void*) {
         if (endpoint.ready() && bound.same(endpoint)) {
 #if defined(LOXONE_COMPLETE)
             const uint8_t fc = c->recv.buf[7];
-            if ((fc == 6 || fc == 16) && !writerAllowed(c)) {
+            const bool writing = fc == 6 || fc == 16;
+            if (writing && !localWriter) {
                 // Modbus exception; read-only parser rejects every write, no mutation.
                 len = reply(c->recv.buf, frame, snapshot, out, sizeof(out));
-            } else
-#endif
+            } else if (writing && !writerClaim.allows(writerAddress(c))) {
+                len = busyReply(c->recv.buf, out);
+            } else {
                 len = loxone_limiter::leaseReply(c->recv.buf, frame, loxoneLeaseRequest, now, snapshot, out, sizeof(out));
+                if (writing && len == 12 && out[7] == fc) {
+                    const uint16_t base = (uint16_t(c->recv.buf[8])<<8) | c->recv.buf[9];
+                    const uint16_t count = fc == 6 ? 1 :
+                        (uint16_t(c->recv.buf[10])<<8) | c->recv.buf[11];
+                    const bool committed = base <= 104 && uint32_t(base)+count > 104;
+                    writerClaim.accepted(writerAddress(c), committed, now);
+                }
+            }
+#else
+            len = loxone_limiter::leaseReply(c->recv.buf, frame, loxoneLeaseRequest, now, snapshot, out, sizeof(out));
+#endif
         }
         portEXIT_CRITICAL(&requestMux);
 #else

@@ -38,11 +38,12 @@ static esp_eth_handle_t s_eth_handle = NULL;
 static portMUX_TYPE loxoneLanMux = portMUX_INITIALIZER_UNLOCKED;
 static LoxoneLanEndpoint loxoneLanEndpoint = {0, 0};
 
-static void publishLoxoneEndpoint(uint32_t ip) {
+static void publishLoxoneEndpoint(uint32_t ip, uint32_t netmask=0) {
     portENTER_CRITICAL(&loxoneLanMux);
     // Duplicate GOT_IP for the same address does not renew or cancel a lease.
-    if (loxoneLanEndpoint.ip != ip) {
+    if (loxoneLanEndpoint.ip != ip || loxoneLanEndpoint.netmask != netmask) {
         loxoneLanEndpoint.ip = ip;
+        loxoneLanEndpoint.netmask = netmask;
         ++loxoneLanEndpoint.generation;
     }
     portEXIT_CRITICAL(&loxoneLanMux);
@@ -1037,7 +1038,7 @@ static void eth_got_ip_handler(void *arg, esp_event_base_t event_base,
     EthHasIP = true;
 #if defined(LOXONE_TCP_ETHERNET)
     if (EthConnected && event->esp_netif == s_eth_netif)
-        publishLoxoneEndpoint(ip->ip.addr);
+        publishLoxoneEndpoint(ip->ip.addr, ip->netmask.addr);
 #endif
 
     _LOG_I("Ethernet Netmask: " IPSTR " GW: " IPSTR "\n",

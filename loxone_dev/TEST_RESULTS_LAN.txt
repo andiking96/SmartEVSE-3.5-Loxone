@@ -1,0 +1,1 @@
+LAN profile: host tests for subnet mask, direct subnet, invalid addresses, writer ownership, timeout and millis wrap passed. Adapter syntax, full lease protocol, older profile and extracted gate passed. No hardware validation.
