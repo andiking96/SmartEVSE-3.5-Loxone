@@ -1,0 +1,18 @@
+Baustein;Richtung;Register;Typ;Skalierung;Anmerkung
+Tp;Ausgang;112;UINT16;kW * 1000;Sollwert 0–11000 W, Wattprofil
+Ca;Ausgang;103;UINT16;0/1;Freigabe zusätzlich zur lokalen Autorisierung
+Vc;Eingang;41;UINT16;0/1;Fahrzeug verbunden
+Cp;Eingang;13;INT16;W / 1000;EV-Zähler Istleistung kW
+Mr;Eingang;16–17;INT32 High zuerst;Wh / 1000;Absoluter Import-Zählerstand kWh
+Cac;Eingang;3;UINT16;0/1;State C, kein physischer Schütznachweis
+Ec;Eingang;30–37;UINT16 je Wort;Loxone-Kartenprüfung;Freigabe durch Loxone Logik
+Uid;Eingang;32–36;UINT16 je Wort;Benutzerzuordnung;Kein direkter RFID-UID-Import
+Commit;Schreiben;104;UINT16;wechselnder Wert;Nach 112/101/102/103, etwa alle 2 s
+Event High;Schreiben;101;UINT16;wie 30;OCPP=0
+Event Low;Schreiben;102;UINT16;wie 31;OCPP=0
+Fehler;Lesen;1;UINT16;Bitmaske;EVSE Fehler
+Phasen;Lesen;7;UINT16;1/3;Auswahl nicht Kontakt-Rückmeldung
+Profil;Lesen;38–40;UINT16;0–7 / bereit;Aktiv, gespeichert, bereit
+Lease;Lesen;105–106;UINT16;Flags / Reason;Lease-Status
+Aktive Leistung;Lesen;113;UINT16;W;Freigabe nicht Istleistung
+Aktiver Modus;Lesen;114;UINT16;0 A / 1 W / 2 abgelaufen;Lease-Domäne

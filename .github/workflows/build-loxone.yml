@@ -16,6 +16,7 @@ jobs:
           python-version: '3.11'
       - name: Host protocol and subnet tests
         run: |
+          bash loxone_dev/tests/run_phase.sh
           bash loxone_dev/tests/run_full.sh
           bash loxone_dev/tests/run_lease.sh
           bash loxone_dev/tests/check_adapter_syntax.sh

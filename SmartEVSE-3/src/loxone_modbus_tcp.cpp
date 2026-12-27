@@ -129,6 +129,10 @@ Registers sample() {
         r.put(33+i, (hi<<8)|lo);
     }
     r.put(37, tagValid);
+    r.put(38, loxonePhaseProfile);
+    r.put(39, loxonePendingProfile());
+    r.put(40, loxoneProfileReady());
+    r.put(41, loxoneVehiclePresent());
     portEXIT_CRITICAL(&requestMux);
 #endif
     return r;
@@ -238,7 +242,7 @@ LoxoneRequest loxoneRequestSnapshot() {
     portENTER_CRITICAL(&requestMux);
     const uint32_t now = millis();
     syncRequest(endpoint, now);
-    const LoxoneRequest v = {loxoneLeaseRequest.cap(now), tagEvent, tagValid && loxoneLeaseRequest.fresh(now) && loxoneLeaseRequest.activeTag == tagEvent && loxoneLeaseRequest.activeRun, loxoneLeaseRequest.fresh(now), loxoneLeaseRequest.phase(now)};
+    const LoxoneRequest v = {loxoneLeaseRequest.cap(now), tagEvent, tagValid && loxoneLeaseRequest.fresh(now) && loxoneLeaseRequest.activeTag == tagEvent && loxoneLeaseRequest.activeRun, loxoneLeaseRequest.fresh(now), loxoneLeaseRequest.phase(now), loxoneLeaseRequest.power(now), loxoneLeaseRequest.activePowerMode};
     portEXIT_CRITICAL(&requestMux);
     return v;
 }

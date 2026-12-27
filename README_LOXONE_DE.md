@@ -1,8 +1,8 @@
-# SmartEVSE v3.11.4 · Loxone Strom- und Phasensteuerung
+# SmartEVSE v3.11.4 · Loxone Wallbox-Baustein, Leistungs- und Phasensteuerung
 
 **Stand: LAN-Prüfstands-Kandidat. Kein für den realen Ladebetrieb freigegebenes Release.**
 
-Die ursprüngliche Hardware- und Firmware-Basis bleibt dingo35/SmartEVSE-3.5, v3.11.4. Dieser zusätzliche Build ist auf die bekannte Installation zugeschnitten: festes Typ-2-Kabel, 11-kW-Wallbox, CH390D/EtherLCD, Eastron SDM630-Modbus-MID V3 als EV-Zähler an RS485, installierte DC-RCM-Erkennung, RFID, Phasenumschaltung, keine Sensorbox. Modbus TCP auf Ethernet-Port 502, Unit 1. Kein MQTT in den Loxone-Profilen. Upstream OCPP bleibt in der Wallbox. Das neue Profil heißt `loxone`. Der frühere Watt-Sollwert-/Automatik-Kandidat ist durch diese Variante ersetzt. Die Register 100/107 sind jetzt wieder in 0,1 A. Ältere Testprofile besitzen weniger Funktionen; **Registerlisten nicht vermischen**.
+Die ursprüngliche Hardware- und Firmware-Basis bleibt dingo35/SmartEVSE-3.5, v3.11.4. Dieser zusätzliche Build ist auf die bekannte Installation zugeschnitten: festes Typ-2-Kabel, 11-kW-Wallbox, CH390D/EtherLCD, Eastron SDM630-Modbus-MID V3 als EV-Zähler an RS485, installierte DC-RCM-Erkennung, RFID, Phasenumschaltung, keine Sensorbox. Modbus TCP auf Ethernet-Port 502, Unit 1. Kein MQTT in den Loxone-Profilen. Upstream OCPP bleibt in der Wallbox. Das neue Profil heißt `loxone`. Manuelle Ampere-/Phasensteuerung bleibt kompatibel; zusätzlich gibt es einen Watt-Sollwertmodus für den Loxone-Wallbox-Baustein. Für die Anbindung siehe [Wallbox-Baustein](loxone_dev/WALLBOX_BAUSTEIN_DE.md). Ältere Testprofile besitzen weniger Funktionen; **Registerlisten nicht vermischen**.
 
 ## Automatischer Build (nur Prüfstands-Kandidat)
 
@@ -16,8 +16,9 @@ GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch den LAN-Prüf
 
 ## Konzeption der Ladesteuerung
 
-- Loxone sendet wie bisher den **Ladestrom in 0,1 A** (60 = 6 A, 100 = 10 A, 160 = 16 A). Keine Watt-Umrechnung.
-- Die gewünschte Phasenzahl wird getrennt von Loxone als 1 oder 3 vorgegeben (Register 110). Keine automatische Phasenauswahl oder Hysterese in der Wallbox. Loxone entscheidet, wann umgeschaltet wird.
+- Im manuellen Profil sendet Loxone wie bisher den **Ladestrom in 0,1 A** und die gewünschte Phasenzahl 1 oder 3 (Register 100/110).
+- Im Leistungsprofil sendet Loxone **Watt (112)**. Bei umschaltbarer Hardware wählt die Wallbox automatisch 1/3 Phasen und berechnet den begrenzten Sollstrom anhand 230 V Nennspannung je Phase. Keine Garantie für reale Watt bei abweichender Netzspannung. Bei festen Phasen werden nur diese verwendet. Hochwechsel nach 30 s stabiler Leistung ab Mindestleistung dreiphasig + 460 W, Rückwechsel nach 10 s zwischen ein- und dreiphasiger Mindestleistung. Initiale Wahl bei frischer Lease ohne Umschaltverzögerung; Ladeunterbrechung bzw. Reduktion bei zu wenig Leistung sofort angefordert.
+- Webinterface: Hardwareauswahl und Steuerungsmodus bei abgestecktem Fahrzeug speichern, danach Neustart. Bis zur Aktivierung eines geänderten Profils keine Ladefreigabe. Die Einstellung muss der tatsächlich installierten Schaltung entsprechen; keine automatische Hardware-Erkennung.
 - Bei einer geänderten Phasenanforderung wird zunächst die Ladefreigabe der alten Lease gesperrt. Die neue Auswahl wird erst mit neuem Commit gültig.
 - Nur die vorhandene STATE_C1/B1-Sequenz und ursprünglichen Zustände verwenden, keine direkte Modbus-Schützsteuerung. Phase wird im vorhandenen A/B1-Zustand gewählt; bei Abweichung im Ladezustand wird das Laden pausiert. Die tatsächliche Kontaktorsequenz ist nicht am Gerät geprüft.
 - Maximal 16 A pro Phase; niedrigerer konfigurierter Maximalstrom und andere ursprüngliche Bedingungen gelten weiter. Zulässiger Stromwert: 0 (Ladepause) oder 60–160 in 0,1 A.
@@ -33,7 +34,8 @@ Siehe `loxone_dev/REGISTER_LOXONE.csv` (0-basierte Adressen, Unit 1, keine offiz
 
 - Lesen: FC03/FC04, z.B. Status 0/1, tatsächliche Zählerleistung 13, RFID-Ereignis 30–37. RFID-Information für Clients im direkt angeschlossenen Ethernet-Subnetz lesbar. Für das Ereignis beide UINT16-Wörter separat nutzen (High zuerst), damit kein Vorzeichen- oder Rundungsproblem bei 32-Bit-Datentypen entsteht.
 - Schreiben: FC06 oder FC16. 100 = Strom (0,1 A); 101 und 102 = Ereignis High/Low; 103 = Freigabe 0/1; 104 = Lebenszeichen/Commit (UINT16); 110 = Phasenanforderung 1/3 (UINT16); 111 = bestätigte Phasenanforderung (R).
-- Bei FC06 erst 110,100,101,102,103 schreiben, anschließend 104 mit neuem Wert. Bei FC16 zuerst 110 separat, dann ab 100 alle fünf Worte gemeinsam. Nach Timeout/Boot/Linkwechsel oder neuem Kartenereignis müssen alle fünf Eingaben erneut vor dem Commit gesetzt werden. Die Phasenanforderung muss auch beim ersten Start explizit gesetzt sein. Im normalen Betrieb etwa alle 2 s erneuern. Der Wert von 104 muss dabei wechseln (z.B. aufwärtszählend, Überlauf nach 65535). Doppelter Wert verlängert die Lease nicht.
+- **Manuell:** Bei FC06 erst 110,100,101,102,103 schreiben, anschließend 104 mit neuem Wert. Bei FC16 zuerst 110 separat, dann ab 100 alle fünf Worte gemeinsam. Nach Timeout/Boot/Linkwechsel oder neuem Kartenereignis müssen alle fünf Eingaben erneut vor dem Commit gesetzt werden. Die Phasenanforderung muss auch beim ersten Start explizit gesetzt sein. Im normalen Betrieb etwa alle 2 s erneuern. Der Wert von 104 muss dabei wechseln (z.B. aufwärtszählend, Überlauf nach 65535). Doppelter Wert verlängert die Lease nicht.
+- **Leistungsmodus:** FC06/FC16 (ein Wort) an 112, dann 101,102,103 und zuletzt 104. Alternativ 112 und anschließend FC16 ab 101 mit vier Wörtern. Keine 100 oder 110 in diesem Modus schreiben. Auch nach Ablauf/Boot/Linkwechsel alle Sollwerte neu bereitstellen. 112=0 reduziert die Leistung sofort; aktive Wattvorgabe 113, aktiver Modus 114 (0 A, 1 W, 2 keine frische Lease). Die 10-s-Lease ist in beiden Modi Pflicht.
 - Ohne OCPP: erst bei neuem gültigem Karten-Ereignis 30/31, UID und Gültigkeit lesen, UID in Loxone prüfen. Nur bestätigten, aktuellen Ereigniswert nach 101/102 kopieren und 103=1 setzen. Alte Ereigniswerte niemals automatisch auf neue UID übernehmen.
 - Mit OCPP: 101=0 und 102=0; 103=1 als zusätzliche Leistungsfreigabe, solange externe Laststeuerung erlaubt. OCPP selbst autorisiert.
 - 100=0 oder 103=0 reduziert die Lease sofort auf 0. Eine geänderte Phasenanforderung 110 sperrt die alte Ladefreigabe bis zum neuen Commit. Werte 105–109 sowie 111 sind Lease-Status, kein Nachweis geschlossener/geöffneter Kontakte. Register 7 zeigt die lokale Phasenauswahl, ebenfalls keine Schützrückmeldung.
@@ -41,12 +43,12 @@ Siehe `loxone_dev/REGISTER_LOXONE.csv` (0-basierte Adressen, Unit 1, keine offiz
 
 ## Voraussetzungen vor jeder Inbetriebnahme
 
-Die tatsächliche Gerätekonfiguration muss zum Konzept passen und unabhängig geprüft werden: Standalone (kein LoadBalancing), Normalmodus, Fixed Cable, Eastron EV-Meter mit korrekter Adresse und Richtung, RFID=Lox/OCPP (6), C2=AUTO, RCM aktiv, passende Strom- und Temperaturgrenzen. Keine CP-Duty-Overrides. Nicht ungeprüft Schutzkonfigurationen ändern. Keine automatischen Hardwareänderungen im Build.
+Die tatsächliche Gerätekonfiguration muss zum Konzept passen und unabhängig geprüft werden: Standalone (kein LoadBalancing), Normalmodus, Fixed Cable, Eastron EV-Meter mit korrekter Adresse und Richtung, RFID=Lox/OCPP (6), zur realen Hardware passendes Profil (C2=AUTO bei 1/3-Umschaltung), RCM aktiv, passende Strom- und Temperaturgrenzen. Keine CP-Duty-Overrides. Nicht ungeprüft Schutzkonfigurationen ändern. Keine automatischen Hardwareänderungen im Build.
 
 Die komplette Kompilierung, Flash/RAM-Messung, Start-/Stopp-/Phasenwechsel-Sequenz, tatsächliche elektrisch sichere Kontaktorbetätigung, RCM- und andere Schutzfunktionen, Zählerverlust, RFID- und OCPP-Betrieb, Reboot, Netzwerkausfall, Heartbeat und Wiederanlauf müssen vor Einsatz an einer geeigneten, abgesicherten Testumgebung durch eine qualifizierte Person geprüft werden. Der Quellcode und die PC-Tests stellen keine Freigabe zum Laden im echten Betrieb dar.
 
 ## Nachweise / Speicher
 
-`loxone_dev/TEST_RESULTS_PHASECONTROL.txt`: Protokoll-, Lease-, Regelungs- und Gate-Tests auf dem PC sowie Syntaxprüfung des Mongoose-Adapters mit ESP32-Stubs. Keine ESP32-Kompilierung, keine Laufzeitmessungen. Original-Release v3.11.4: 1.516.240 B in Slot 1.769.472 B (247,3 KiB Reserve). Die Messwerte für die LAN-Variante werden im GitHub-Actions-Buildlog sowie in BUILD_INFO.txt dokumentiert. Laufzeit-Heap und Hardwareverhalten bleiben ungemessen.
+`loxone_dev/TEST_RESULTS_WALLBOX.txt`: Protokoll-, Lease-, Regelungs- und Gate-Tests auf dem PC sowie Syntaxprüfung des Mongoose-Adapters mit ESP32-Stubs. Der PC-Testbericht ist getrennt vom ESP32-Buildbericht; keine Hardware-Laufzeitmessungen. Original-Release v3.11.4: 1.516.240 B in Slot 1.769.472 B (247,3 KiB Reserve). Die Messwerte für die LAN-Variante werden im GitHub-Actions-Buildlog sowie in BUILD_INFO.txt dokumentiert. Laufzeit-Heap und Hardwareverhalten bleiben ungemessen.
 
 Die vorherigen README-Dateien und Testberichte dokumentieren ältere Testprofile. Diese Datei und REGISTER_LOXONE.csv sind für das neue Profil maßgeblich.

@@ -11,7 +11,7 @@ namespace loxone_tcp {
 constexpr size_t MAX_ADU = 260;
 constexpr uint8_t UNIT_ID = 1;
 #if defined(LOXONE_COMPLETE)
-constexpr size_t REGISTER_COUNT = 38;
+constexpr size_t REGISTER_COUNT = 42;
 #else
 constexpr size_t REGISTER_COUNT = 28;
 #endif

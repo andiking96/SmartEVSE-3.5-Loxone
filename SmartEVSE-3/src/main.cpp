@@ -21,6 +21,7 @@
 #include "loxone_limiter_esp.h"
 #if defined(LOXONE_COMPLETE)
 #include <atomic>
+#include "loxone_phase_policy.h"
 #endif
 #endif
 #include "esp_ota_ops.h"
@@ -615,8 +616,19 @@ void setStatePowerUnavailable(void);
 // Additional restrictive gate for the user's fixed-cable standalone NORMAL installation.
 // This never creates an authorization. All pre-existing pilot/diode/error checks remain.
 #if defined(LOXONE_COMPLETE)
+static_assert(NOT_PRESENT==0 && ALWAYS_OFF==1 && ALWAYS_ON==3 && AUTO==4, "C2 profile mapping changed");
+uint8_t loxonePhaseProfile=loxone_phase::INVALID_PROFILE;
+static std::atomic<uint8_t> pendingProfile{loxone_phase::INVALID_PROFILE};
 static std::atomic<uint8_t> plannedPhases{0};
+static std::atomic<bool> vehiclePresent{false};
 uint8_t loxonePlannedPhases() { return plannedPhases.load(); }
+bool loxoneVehiclePresent() { return vehiclePresent.load(); }
+uint8_t loxonePendingProfile() { return pendingProfile.load(); }
+void loxoneSetPendingProfile(uint8_t p) { pendingProfile.store(p); }
+bool loxoneProfileReady() {
+    return loxone_phase::valid(loxonePhaseProfile) && pendingProfile.load()==loxonePhaseProfile &&
+        uint8_t(EnableC2)==loxone_phase::c2Setting(loxonePhaseProfile);
+}
 static void loxoneUpdateControl() {
     // All changes to the chosen phase and original authorization originate here,
     // from the existing EVSE state task. The network task can only stage a request.
@@ -636,6 +648,7 @@ static void loxoneUpdateControl() {
         wasConnected = false;
         if (!OcppMode) { loxoneTagClear(); setAccess(OFF); }
     }
+    vehiclePresent.store(wasConnected);
     const auto request = loxoneRequestSnapshot();
     // OCPP owns the original Access flag when enabled. Otherwise grant access
     // once per actual card event acknowledged by the trusted Miniserver.
@@ -644,14 +657,21 @@ static void loxoneUpdateControl() {
         lastGrantedEvent = request.cardEvent;
         setAccess(ON);
     }
-    // External phase selection only: no automatic phase thresholds or dwell planner.
-    const uint8_t phase = request.leaseFresh && (request.phase == 1 || request.phase == 3)
-        ? request.phase : 0;
+    // Local planning never drives a relay; all physical switching remains in setState.
+    static loxone_phase::Planner planner;
+    uint8_t phase=0;
+    if (loxoneProfileReady() && request.leaseFresh && request.powerMode==loxone_phase::wattsMode(loxonePhaseProfile)) {
+        const uint8_t fixed=loxone_phase::fixedPhase(loxonePhaseProfile);
+        if(request.powerMode) {
+            phase=fixed?fixed:planner.update(request.powerW,MinCurrent*10,MaxCurrent*10,millis());
+        } else {
+            planner.reset();
+            if((request.phase==1||request.phase==3)&&(!fixed||fixed==request.phase))phase=request.phase;
+        }
+    } else planner.reset();
     plannedPhases.store(phase);
-    // Updating the phase selection is allowed only in existing de-energized
-    // states. A mismatch during B/C yields zero limit and the normal C1/B1 stop.
-    if (EnableC2 == AUTO && phase && 
-        (State == STATE_A || (State == STATE_B1 && !ChargeDelay && !PilotDisconnected))) {
+    // Only the original stopped/de-energized states may change selection.
+    if (phase && (State == STATE_A || (State == STATE_B1 && !ChargeDelay && !PilotDisconnected))) {
         Nr_Of_Phases_Charging = phase;
         Switching_Phases_C2 = NO_SWITCH;
     }
@@ -662,11 +682,14 @@ static uint16_t loxoneLocalLimit() {
 #if defined(LOXONE_COMPLETE)
     const auto request = loxoneRequestSnapshot();
     const uint8_t phase = plannedPhases.load();
-    if (RFIDReader != 6 || EnableC2 != AUTO ||
+    if (RFIDReader != 6 || !loxoneProfileReady() ||
         (OcppMode ? !loxoneOcppAllowed() : !request.cardAllowed) ||
         !request.leaseFresh || (phase != 1 && phase != 3) ||
-        request.phase != phase || phase != Nr_Of_Phases_Charging) return 0;
-    uint16_t cap = request.currentDA;
+        request.powerMode!=loxone_phase::wattsMode(loxonePhaseProfile) ||
+        (!request.powerMode && request.phase != phase) || phase != Nr_Of_Phases_Charging) return 0;
+    const uint8_t fixed=loxone_phase::fixedPhase(loxonePhaseProfile);
+    if(fixed && fixed!=phase)return 0;
+    uint16_t cap = request.powerMode ? loxone_phase::limitDA(request.powerW,phase,MinCurrent*10,MaxCurrent*10) : request.currentDA;
 #else
     uint16_t cap = loxoneLeaseLimit();
     if (OcppMode) return 0;

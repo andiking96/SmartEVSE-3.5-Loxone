@@ -21,7 +21,7 @@ size_t leaseReply(const uint8_t* in,size_t size,Lease& lease,uint32_t now,
         if(!count || count>125) return err(in,out,3);
         if(base<100) return reply(in,size,telemetry,out,capacity);
         #if defined(LOXONE_COMPLETE)
-        if(base>111 || count>112u-base) return err(in,out,2);
+        if(base>114 || count>115u-base) return err(in,out,2);
 #else
         if(base>107 || count>108u-base) return err(in,out,2);
 #endif
@@ -43,7 +43,7 @@ size_t leaseReply(const uint8_t* in,size_t size,Lease& lease,uint32_t now,
         base=u16(in+8);count=u16(in+10);
         if(!count||count>123||in[12]!=2u*count||size!=13u+2u*count)return err(in,out,3);
 #if defined(LOXONE_COMPLETE)
-        if (!(base==110 && count==1) &&
+        if (!((base==110 || base==112) && count==1) &&
             (count>5||base<100||base>104||count>105u-base)) return err(in,out,2);
 #else
         if(count>5||base<100||base>104||count>105u-base)return err(in,out,2);

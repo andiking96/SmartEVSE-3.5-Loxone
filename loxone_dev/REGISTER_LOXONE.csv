@@ -17,21 +17,28 @@ Adresse;Worte;Typ;Zugriff;Einheit;Beschreibung
 26;1;UINT16;R;A;Konfigurierter Maximalstrom
 27;1;UINT16;R;0/1;RCM konfiguriert (kein Funktionsnachweis)
 28;1;UINT16;R;0/1;OCPP-Modus aktiv
-29;1;UINT16;R;Phasen;Übernommene externe Phasenanforderung
+29;1;UINT16;R;Phasen;Geplante lokale Phasenzahl
 30;1;UINT16;R;;RFID Ereignis High (lokales Ethernet-Subnetz)
 31;1;UINT16;R;;RFID Ereignis Low (lokales Ethernet-Subnetz)
 32;1;UINT16;R;Bytes;UID-Länge (4/6/7)
 33;4;UINT16;R;;UID (Bytefolge High/Low pro Wort; Nullpadding)
 37;1;UINT16;R;0/1;RFID-Ereignis gültig
+38;1;UINT16;R;;Aktives Hardware-/Steuerprofil 0–7, 255 ungültig
+39;1;UINT16;R;;Gespeichertes Profil nach Neustart
+40;1;UINT16;R;0/1;Profil bereit und C2 passend
+41;1;UINT16;R;0/1;Stabiler Fahrzeuganschlussstatus
 100;1;UINT16;RW;0,1 A;Ladestromvorgabe 0 für Pause oder 60–160
 101;1;UINT16;RW;;Bestätigtes RFID-Ereignis High, bei OCPP=0
 102;1;UINT16;RW;;Bestätigtes RFID-Ereignis Low, bei OCPP=0
 103;1;UINT16;RW;0/1;Leistungsfreigabe
 104;1;UINT16;RW;;Lebenszeichen Commit mit neuem Wert
-105;1;UINT16;R;;Lease Flags Bit 0 frisch Bit 1 Sequenz bekannt Bit 2 Strom aktiv
+105;1;UINT16;R;;Lease Flags Bit 0 frisch Bit 1 Sequenz bekannt Bit 2 positive Strom- oder Leistungsvorgabe
 106;1;UINT16;R;;Lease Reason 1 Timeout 2 Pause 4 Nullvorgabe 0 sonst
 107;1;UINT16;R;0,1 A;Aktiver Lease-Strom, nicht gemessener Strom
 108;1;UINT16;R;;Bestätigtes aktives RFID-Ereignis High
 109;1;UINT16;R;;Bestätigtes aktives RFID-Ereignis Low
 110;1;UINT16;RW;Phasen;Externe Phasenanforderung 1 oder 3, vor Commit schreiben
 111;1;UINT16;R;Phasen;Aktive bestätigte Phasenanforderung, 0 bei abgelaufener Lease
+112;1;UINT16;RW;W;Leistungsvorgabe 0–11000, vor Commit schreiben (statt 100 und 110)
+113;1;UINT16;R;W;Aktive Lease-Leistung, nicht gemessene Leistung
+114;1;UINT16;R;;Aktiver Modus 0 Ampere, 1 Watt, 2 keine frische Lease

@@ -38,6 +38,8 @@ def main():
         f"App slot: {0x1B0000} bytes\nFree app bytes: {0x1B0000-len(blob)}\nSHA256: {digest}\n"
         "UNSIGNED DEVELOPMENT IMAGE. TARGET BUILD != HARDWARE VALIDATION. NO AUTOMATIC FLASHING.\n",
         encoding="utf-8")
+    for doc in ("README_LOXONE_DE.md", "loxone_dev/REGISTER_LOXONE.csv", "loxone_dev/WALLBOX_BAUSTEIN_DE.md", "loxone_dev/LOXONE_WALLBOX_MAPPING.csv", "loxone_dev/TEST_RESULTS_WALLBOX.txt"):
+        shutil.copy2(ROOT / doc, dest / Path(doc).name)
     print("Build erfolgreich:", dest)
     print("Nur Prüfstands-Kandidat. Keine automatische Installation.")
 if __name__ == "__main__":

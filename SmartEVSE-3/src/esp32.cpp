@@ -25,6 +25,8 @@ char RequiredEVCCID[32] = "";                                               // R
 #include "network_common.h"
 #if defined(LOXONE_COMPLETE)
 #include "loxone_limiter_esp.h"
+#include "loxone_phase_policy.h"
+#include "ch390.h"
 #include <atomic>
 #endif
 #include "esp_ota_ops.h"
@@ -93,6 +95,9 @@ extern char IsCurrentAvailable(void);
 extern uint8_t Force_Single_Phase_Charging(void);
 extern unsigned char RFID[8];
 extern uint8_t pilot;
+#if defined(LOXONE_COMPLETE)
+extern bool PilotDisconnected;
+#endif
 
 extern const char StrStateName[15][13];
 const char StrStateNameWeb[15][17] = {"Ready to Charge", "Connected to EV", "Charging", "D", "Request State B", "State B OK", "Request State C", "State C OK", "Activate", "Charging Stopped", "Stop Charging", "Modem Setup", "Modem Request", "Modem Done", "Modem Denied"};
@@ -1318,8 +1323,19 @@ void read_settings() {
         AccessStatus = OFF; // require new authorization after reboot
 #endif
 
-        preferences.end();                                  
-
+        preferences.end();
+#if defined(LOXONE_COMPLETE)
+        // Profile is loaded once, before the state/communication tasks run.
+        uint8_t profile=loxone_phase::legacyProfile(uint8_t(EnableC2));
+        Preferences phasePrefs;
+        if(phasePrefs.begin("lxphase",true)) {
+            profile=phasePrefs.getUChar("profile",profile);
+            phasePrefs.end();
+        }
+        loxonePhaseProfile=profile;
+        loxoneSetPendingProfile(profile);
+        if(loxone_phase::valid(profile))EnableC2=EnableC2_t(loxone_phase::c2Setting(profile));
+#endif
         // Store settings when not initialized
         if (!Initialized) write_settings();
 
@@ -1542,6 +1558,40 @@ struct MgChunkPrint : public Print {
 bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerRequest* request) {
 //    if (mg_match(hm->uri, mg_str("/settings"), NULL)) {               // REST API call?
 #if defined(LOXONE_COMPLETE)
+    if (mg_http_match_uri(hm, "/loxone_phase")) {
+        if(hm->method.len!=4 || memcmp(hm->method.buf,"POST",4)) {
+            mg_http_reply(c,405,"Content-Type: text/plain\r\n","POST only"); return true;
+        }
+        // Local LAN only, require custom header (ordinary cross-site forms cannot send it).
+        const auto endpoint=ch390_lan_endpoint();
+        const auto *marker=mg_http_get_header(hm,"X-Loxone-Config");
+        if(c->rem.is_ip6 || !endpoint.localPeer(c->rem.ip) || !marker || marker->len!=1 || marker->buf[0]!='1') {
+            mg_http_reply(c,403,"Content-Type: text/plain\r\n","Local configuration only"); return true;
+        }
+        if(State!=STATE_A || pilot!=PILOT_12V || PilotDisconnected || loxoneVehiclePresent()) {
+            mg_http_reply(c,409,"Content-Type: text/plain\r\n","Disconnect the vehicle first"); return true;
+        }
+        if(!request->hasParam("profile")) {
+            mg_http_reply(c,400,"Content-Type: text/plain\r\n","Missing profile");return true;
+        }
+        const String raw=request->getParam("profile")->value();
+        if(raw.length()!=1 || raw[0]<'0' || raw[0]>'7'){
+            mg_http_reply(c,400,"Content-Type: text/plain\r\n","Invalid profile");return true;
+        }
+        uint8_t profile=uint8_t(raw[0]-'0');
+        Preferences phasePrefs;
+        if(!phasePrefs.begin("lxphase",false)) {
+            mg_http_reply(c,500,"Content-Type: text/plain\r\n","Cannot open settings");return true;
+        }
+        const bool ok=phasePrefs.putUChar("profile",profile)==1;
+        phasePrefs.end();
+        if(!ok){mg_http_reply(c,500,"Content-Type: text/plain\r\n","Cannot save settings");return true;}
+        // No live hardware selection change. Inhibit charging until profile and running C2 agree.
+        loxoneSetPendingProfile(profile);
+        mg_http_reply(c,200,"Content-Type: application/json\r\nCache-Control: no-store\r\n",
+            "{\"saved\":true,\"reboot_required\":%u}",unsigned(profile!=loxonePhaseProfile || !loxoneProfileReady()));
+        return true;
+    }
     if (mg_http_match_uri(hm, "/loxone")) {
         if (hm->method.len != 3 || memcmp(hm->method.buf, "GET", 3)) {
             mg_http_reply(c, 405, "Content-Type: text/plain\r\n", "GET only");
@@ -1549,9 +1599,10 @@ bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerR
         }
         const auto v = loxoneRequestSnapshot();
         mg_http_reply(c, 200, "Content-Type: application/json\r\nCache-Control: no-store\r\n",
-            "{\"lease\":%u,\"current_da\":%u,\"auth_mode\":\"%s\",\"authorization\":%u,\"planned_phases\":%u}",
+            "{\"lease\":%u,\"current_da\":%u,\"auth_mode\":\"%s\",\"authorization\":%u,\"planned_phases\":%u,\"power_w\":%u,\"power_mode\":%u,\"profile\":%u,\"pending_profile\":%u,\"profile_ready\":%u}",
             unsigned(v.leaseFresh), unsigned(v.currentDA), OcppMode ? "OCPP" : "Loxone",
-            unsigned(OcppMode ? loxoneOcppAllowed() : v.cardAllowed), unsigned(loxonePlannedPhases()));
+            unsigned(OcppMode ? loxoneOcppAllowed() : v.cardAllowed), unsigned(loxonePlannedPhases()),
+            unsigned(v.powerW),unsigned(v.powerMode),unsigned(loxonePhaseProfile),unsigned(loxonePendingProfile()),unsigned(loxoneProfileReady()));
         return true;
     }
 #endif
@@ -1965,9 +2016,14 @@ bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerR
         }
 
         if(request->hasParam("enable_C2")) {
+#if defined(LOXONE_COMPLETE)
+            // Phase profile is staged only through /loxone_phase and applied on reboot.
+            doc["settings"]["enable_C2"] = "Use Loxone phase profile (reboot required)";
+#else
             EnableC2 = (EnableC2_t) request->getParam("enable_C2")->value().toInt();
             shadowPrefs.markUShort("EnableC2", &EnableC2);
             doc["settings"]["enable_C2"] = StrEnableC2[EnableC2];
+#endif
         }
 
         if(request->hasParam("stop_timer")) {

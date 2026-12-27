@@ -1,0 +1,9 @@
+HOST TESTS (not ESP32 hardware validation)
+PASS: power budget domain, profiles, 1/3P hysteresis/dwell, time wrap, new and legacy lease, timeout (run_phase.sh).
+PASS: direct 0.1 A current, mandatory 1/3P stage+commit, pause on changed phase, invalid inputs, 32-bit card event, heartbeat, timeout and 100000 synthetic frames.
+PASS: lease FC06/FC16, rejected auth/phase writes, transactional validation, stop, rearm, timeout, sequence/millis wrap, endpoint format, 100000 synthetic frames.
+PASS: 196608 exhaustive FC06 values and 200000 valid-MBAP shaped frames, response bounds, transactional rejection, timeout.
+PASS: Ethernet read-only and limiter branches, full adapter syntax against real vendored Mongoose header and mocked ESP32 declarations.
+PASS: extracted local gate, power and legacy current profiles, OCPP and Loxone auth separation, phase mismatch, zero current, existing interlocks.
+PASS: LAN peer filtering, mask/net/broadcast rejection, writer ownership, expiry and wrap.
+ESP32 compilation: see GitHub Actions / BUILD_INFO.txt. No electrical tests, Loxone Config import test, on-device runtime or signing verification.

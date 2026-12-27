@@ -20,6 +20,7 @@ static void unchanged(const Lease& l,const Lease& orig) {
     assert(l.stagedCurrent==orig.stagedCurrent&&l.activeCurrent==orig.activeCurrent);
     assert(l.stagedTag==orig.stagedTag&&l.activeTag==orig.activeTag);
     assert(l.stagedPhase==orig.stagedPhase&&l.activePhase==orig.activePhase);
+    assert(l.stagedPowerW==orig.stagedPowerW&&l.activePowerW==orig.activePowerW&&l.activePowerMode==orig.activePowerMode);
     assert(l.stagedRun==orig.stagedRun&&l.activeRun==orig.activeRun);
     assert(l.sequence==orig.sequence&&l.haveSeq==orig.haveSeq&&l.armed==orig.armed);
     assert(l.stagedMask==orig.stagedMask&&l.committedAt==orig.committedAt);

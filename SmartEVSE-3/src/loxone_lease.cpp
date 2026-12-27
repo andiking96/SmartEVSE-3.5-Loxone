@@ -1,16 +1,31 @@
 #if !defined(ESP32) || defined(LOXONE_LIMITER_TEST)
 #include "loxone_lease.h"
+#if defined(LOXONE_COMPLETE)
+#include "loxone_phase_policy.h"
+#endif
 namespace loxone_limiter {
 Result Lease::write(uint16_t base, const uint16_t* values, size_t count, uint32_t now) {
     tick(now);
     if (!values || count == 0) return Result::Value;
 #if defined(LOXONE_COMPLETE)
+    // Separate watt command; staging a different command domain cannot retain a live manual grant.
+    if (base == 112 && count == 1) {
+        const uint16_t v=values[0];
+        if (v>loxone_phase::MAX_W) return Result::Value;
+        stagedPowerW=v; stagedMask=(stagedMask & ~uint8_t(17)) | 32;
+        stagedCurrent=0; stagedPhase=0;
+        if (!activePowerMode) activeRun=false;
+        if (v<activePowerW) activePowerW=v;
+        return Result::OK;
+    }
     // Separate phase staging register preserves the existing 100-104 command block.
     if (base == 110 && count == 1) {
         const uint16_t v = values[0];
         if (v != 1 && v != 3) return Result::Value;
         stagedPhase = uint8_t(v);
-        stagedMask |= 16;
+        stagedMask = (stagedMask & ~uint8_t(32)) | 16;
+        stagedPowerW=0;
+        if(activePowerMode) activeRun=false;
         // A changed phase request must never keep charging on the previous selection.
         if (stagedPhase != activePhase) activeRun = false;
         return Result::OK;
@@ -25,6 +40,10 @@ Result Lease::write(uint16_t base, const uint16_t* values, size_t count, uint32_
         case 100:
             if (v && (v < MIN_DA || v > MAX_DA)) return Result::Value;
             p.stagedCurrent = v; p.stagedMask |= 1;
+#if defined(LOXONE_COMPLETE)
+            p.stagedMask &= ~uint8_t(32); p.stagedPowerW=0;
+            if(p.activePowerMode) p.activeRun=false;
+#endif
             if (v < p.activeCurrent) p.activeCurrent = v;
             break;
         case 101:
@@ -51,7 +70,7 @@ Result Lease::write(uint16_t base, const uint16_t* values, size_t count, uint32_
             break;
         case 104:
             #if defined(LOXONE_COMPLETE)
-            if (p.stagedMask != 31) return Result::Value;
+            if (p.stagedMask != 31 && p.stagedMask != 46) return Result::Value;
 #else
             if (p.stagedMask != 3) return Result::Value;
 #endif
@@ -63,7 +82,10 @@ Result Lease::write(uint16_t base, const uint16_t* values, size_t count, uint32_
             p.committedAt = now; p.activeCurrent = p.stagedCurrent; p.activeRun = p.stagedRun;
 #if defined(LOXONE_COMPLETE)
             p.activeTag = p.stagedTag;
-            p.activePhase = p.stagedPhase;
+            p.activePowerMode = (p.stagedMask == 46);
+            p.activePhase = p.activePowerMode ? 0 : p.stagedPhase;
+            p.activePowerW = p.activePowerMode ? p.stagedPowerW : 0;
+            if(p.activePowerMode) p.activeCurrent=0;
 #endif
             break;
         default: return Result::Address;
@@ -84,13 +106,21 @@ bool Lease::read(uint16_t address, uint32_t now, uint16_t& value) const {
 #endif
     case 103: value=stagedRun; break;
     case 104: value=sequence; break;
+    #if defined(LOXONE_COMPLETE)
+    case 105: value=(fresh(now)?1:0)|(haveSeq?2:0)|((cap(now)||power(now))?4:0); break;
+    case 106: value=!fresh(now)?1:!activeRun?2:!(activePowerMode?activePowerW:activeCurrent)?4:0; break;
+    #else
     case 105: value=(fresh(now)?1:0)|(haveSeq?2:0)|(cap(now)?4:0); break;
     case 106: value=!fresh(now)?1:!activeRun?2:!activeCurrent?4:0; break;
+    #endif
     #if defined(LOXONE_COMPLETE)
     case 108: value=fresh(now)?uint16_t(activeTag>>16):0; break;
     case 109: value=fresh(now)?uint16_t(activeTag):0; break;
     case 110: value=stagedPhase; break;
     case 111: value=phase(now); break;
+    case 112: value=stagedPowerW; break;
+    case 113: value=power(now); break;
+    case 114: value=fresh(now)?(activePowerMode?1:0):2; break;
 #endif
     case 107: value=cap(now); break; // remote cap only, not physically available/allowed current
     default: return false;
