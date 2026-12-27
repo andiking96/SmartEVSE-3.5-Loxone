@@ -20,6 +20,7 @@ jobs:
           bash loxone_dev/tests/run_lease.sh
           bash loxone_dev/tests/check_adapter_syntax.sh
           bash loxone_dev/tests/run_writer.sh
+          bash loxone_dev/tests/run_boundary.sh
           python loxone_dev/tests/check_full_gate.py
       - name: Compile ESP32 LAN development image
         run: python build_loxone.py
