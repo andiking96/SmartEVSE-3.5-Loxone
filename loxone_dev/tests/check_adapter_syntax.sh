@@ -30,6 +30,8 @@ cat > "$d/network_common.h" <<'STUB'
 #pragma once
 #include "mongoose.h"
 extern uint8_t WIFImode;
+class webServerRequest;
+extern webServerRequest* request;
 STUB
 cat > "$d/esp32.h" <<'STUB'
 #pragma once

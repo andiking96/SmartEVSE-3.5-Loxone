@@ -48,7 +48,7 @@ static uint32_t lastTry = 0;
 
 #if defined(LOXONE_LIMITER_TEST)
 static portMUX_TYPE requestMux = portMUX_INITIALIZER_UNLOCKED;
-static loxone_limiter::Lease request;
+static loxone_limiter::Lease loxoneLeaseRequest;
 static LoxoneLanEndpoint requestEndpoint = {0, 0};
 #if defined(LOXONE_COMPLETE)
 static const uint8_t writerIP[] = {LOXONE_MINISERVER_IPV4};
@@ -67,10 +67,10 @@ static uint32_t meterAt = 0;
 
 static void syncRequest(LoxoneLanEndpoint endpoint, uint32_t now) {
     if (!endpoint.ready() || !requestEndpoint.same(endpoint)) {
-        request.invalidate();
+        loxoneLeaseRequest.invalidate();
         requestEndpoint = endpoint;
     }
-    request.tick(now);
+    loxoneLeaseRequest.tick(now);
 }
 #endif
 
@@ -181,7 +181,7 @@ void handle(mg_connection* c, int ev, void*) {
                 len = reply(c->recv.buf, frame, snapshot, out, sizeof(out));
             } else
 #endif
-                len = loxone_limiter::leaseReply(c->recv.buf, frame, request, now, snapshot, out, sizeof(out));
+                len = loxone_limiter::leaseReply(c->recv.buf, frame, loxoneLeaseRequest, now, snapshot, out, sizeof(out));
         }
         portEXIT_CRITICAL(&requestMux);
 #else
@@ -206,7 +206,7 @@ LoxoneRequest loxoneRequestSnapshot() {
     portENTER_CRITICAL(&requestMux);
     const uint32_t now = millis();
     syncRequest(endpoint, now);
-    const LoxoneRequest v = {request.cap(now), tagEvent, tagValid && request.fresh(now) && request.activeTag == tagEvent && request.activeRun, request.fresh(now), request.phase(now)};
+    const LoxoneRequest v = {loxoneLeaseRequest.cap(now), tagEvent, tagValid && loxoneLeaseRequest.fresh(now) && loxoneLeaseRequest.activeTag == tagEvent && loxoneLeaseRequest.activeRun, loxoneLeaseRequest.fresh(now), loxoneLeaseRequest.phase(now)};
     portEXIT_CRITICAL(&requestMux);
     return v;
 }
@@ -216,7 +216,7 @@ void loxoneTagSeen(const uint8_t uid[8], bool revokeLease) {
     portENTER_CRITICAL(&requestMux);
     if (!generated || !event || event == tagEvent) {
         tagValid = false;
-        request.invalidate();
+        loxoneLeaseRequest.invalidate();
         portEXIT_CRITICAL(&requestMux);
         return;
     }
@@ -230,13 +230,13 @@ void loxoneTagSeen(const uint8_t uid[8], bool revokeLease) {
         memcpy(tagBytes, uid, tagLength);
     }
     tagValid = true;
-    if (revokeLease) request.invalidate();
+    if (revokeLease) loxoneLeaseRequest.invalidate();
     portEXIT_CRITICAL(&requestMux);
 }
 void loxoneTagClear() {
     portENTER_CRITICAL(&requestMux);
     tagValid = false;
-    request.invalidate();
+    loxoneLeaseRequest.invalidate();
     tagLength = 0;
     memset(tagBytes, 0, sizeof(tagBytes));
     portEXIT_CRITICAL(&requestMux);
@@ -247,7 +247,7 @@ uint16_t loxoneLeaseLimit() {
     portENTER_CRITICAL(&requestMux);
     const uint32_t now = millis();
     syncRequest(endpoint, now);
-    const uint16_t limit = request.cap(now);
+    const uint16_t limit = loxoneLeaseRequest.cap(now);
     portEXIT_CRITICAL(&requestMux);
     return limit;
 }
