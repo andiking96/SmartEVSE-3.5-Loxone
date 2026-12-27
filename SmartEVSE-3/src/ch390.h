@@ -209,6 +209,11 @@ const char* ch390_get_ip(void);
 // Resets the CH390 if the link stays down.
 void ch390_link_supervise(void);
 
+#if defined(LOXONE_TCP_ETHERNET)
+#include "loxone_lan_endpoint.h"
+LoxoneLanEndpoint ch390_lan_endpoint();
+#endif
+
 // Runtime flags
 extern bool EthPresent;     // true if CH390D chip was detected at boot
 extern bool EthConnected;   // true if Ethernet link is up

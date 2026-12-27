@@ -1,3 +1,5 @@
+> **Loxone-Komplett-Kandidat (DE):** [README_LOXONE_DE.md](README_LOXONE_DE.md). Nur Quellcode und automatisierter Zielbuild, keine HW-Freigabe.
+
 SmartEVSE v3
 =========
 

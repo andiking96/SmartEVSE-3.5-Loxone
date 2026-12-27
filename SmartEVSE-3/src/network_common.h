@@ -49,6 +49,8 @@
 
 #define FREE(x) free(x); x = NULL;
 
+extern bool WIFImodeChanged;               // Flag to trigger handleWIFImode() from network_loop()
+
 #if MQTT
 // MQTT connection info
 extern String MQTTuser;
@@ -61,7 +63,6 @@ extern bool MQTTenabled;
 extern bool MQTTtls;
 extern bool MQTTSmartServer;
 extern bool MQTTSmartServerChanged;        // Flag to trigger reconnect from network_loop()
-extern bool WIFImodeChanged;               // Flag to trigger handleWIFImode() from network_loop()
 extern String MQTTprivatePassword;   
 
 enum class MqttStatus { Disabled, Connecting, Connected, Error };

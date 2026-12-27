@@ -1,0 +1,11 @@
+PASS: direct 0.1 A current, mandatory 1/3P stage+commit, pause on changed phase, invalid inputs, 32-bit card event, heartbeat, timeout and 100000 synthetic frames. HOST ONLY.
+PASS: extracted full local gate, OCPP and Loxone authorization separation, phase mismatch, zero current, existing interlocks. HOST ONLY.
+PASS (Ethernet read-only and limiter branches): syntax of adapter against real vendored Mongoose header and mocked ESP32 declarations (NOT ESP32 compilation).
+PASS: full candidate adapter host syntax (ESP32 stubs).
+PASS: lease FC06/FC16, rejected auth/phase writes, transactional validation, stop, rearm, timeout, sequence/millis wrap, endpoint format, 100000 synthetic frames. HOST ONLY.
+PASS: FC03/04, read mapping, signed/32-bit encoding, rejected writes, reserved/range checks, malformed MBAP, fragmentation/coalescing, unit ID, output bounds; deterministic address/FC sweep and 100000 frame fuzz cases.
+PASS: extracted local gate restrictions with simulated hardware/config inputs (NOT real EVSE state machine).
+PASS: selected application source preprocesses with MQTT on/off; no active MQTT identifiers (except rejected legacy setting), Ethernet event and Modbus path remain. NOT target compilation.
+PASS: original index.html.gz 14,712 bytes; no-MQTT index.html.gz 11,295 bytes; saving 3,417 bytes. Other packed assets identical after decompression; JS syntax OK.
+PASS: external current+phase UI JS syntax and actual packed index 11775 bytes.
+No ESP32 target compiler installed; no firmware.bin or hardware validation.

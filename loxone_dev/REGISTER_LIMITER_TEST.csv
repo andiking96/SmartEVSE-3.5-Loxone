@@ -1,0 +1,9 @@
+Adresse;Anzahl;Datentyp;Name;Werte;Zugriff;Bemerkung
+100;1;UINT16;Ladestromgrenze;0 oder 60-160 (0.1 A);R/W;0 pausiert - Reduzierung sofort im Lease-Modell - Erhöhung benötigt Commit
+101;1;UINT16;Reserviert;0;R;Keine Loxone-Autorisierung - nur Null im vollständigen FC16-Frame
+102;1;UINT16;Reserviert;0;R;Keine Phasenschaltung - nur Null im vollständigen FC16-Frame
+103;1;UINT16;Zusätzliche Betriebsfreigabe;0/1;R/W;0 sperrt - 1 ersetzt niemals lokale Freigabe
+104;1;UINT16;Commit und Heartbeat;0-65535;R/W;Neuen Zählerwert senden - nach Timeout auch 100 und 103 erneut schreiben
+105;1;UINT16;Lease-Status;Bit 0 frisch - Bit 1 Sequenz bekannt - Bit 2 remote cap >0;R;Nicht mit physischer Ladefreigabe verwechseln
+106;1;UINT16;Lease-Sperrgrund;0=keiner 1=kein frischer Commit 2=Run off 4=Strom null;R;Nur Netzwerk-Anforderung - lokale Gründe zusätzlich im EVSE-Status
+107;1;UINT16;Aktive Remote-Stromobergrenze;0-160 (0.1 A);R;Kein Nachweis tatsächlichen Ladestroms

@@ -68,7 +68,13 @@ try:
             continue
         elif filename.endswith(".html") or filename.endswith(".css") or filename.endswith(".js"):
             # Minify HTML/CSS/JS assets before gzipping/packing to reduce footprint.
-            with open('data/' + filename, 'r', encoding='utf-8') as f_in:
+            source = 'data/' + filename
+            if filename == 'index.html':
+                if os.environ.get('SMARTEVSE_PACK_PROFILE') == 'loxone-no-mqtt':
+                    source = 'web_profiles/index_no_mqtt.html'
+                elif os.environ.get('SMARTEVSE_PACK_PROFILE') == 'loxone-complete':
+                    source = 'web_profiles/index_loxone.html'
+            with open(source, 'r', encoding='utf-8') as f_in:
                 content = f_in.read()
             if filename.endswith(".html"):
                 content = minify_html(content)

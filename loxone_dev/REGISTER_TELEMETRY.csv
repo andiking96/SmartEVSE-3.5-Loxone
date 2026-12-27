@@ -1,0 +1,27 @@
+﻿Adresse;Anzahl;Datentyp;Funktion;Einheit;Zugriff Dev01;Quelle oder Bemerkung
+0;1;UINT16;EVSE Zustand;Code;R;State
+1;1;UINT16;Fehlerbits;Bitmaske;R;ErrorFlags
+2;1;UINT16;Fahrzeug erkannt;0/1;R;"Pilot != 12V wie bestehende REST-API; kein Sicherheitsnachweis"
+3;1;UINT16;Ladezustand C;0/1;R;"State == STATE_C; keine Kontaktorrueckmeldung"
+4;1;UINT16;Bestehender intern berechneter Ladestrom;0.1 A;R;"Balanced[0]; kann im Leerlauf alt sein; kein Loxone-Schreibregister"
+5;1;UINT16;Loxone-Autorisierung;0/1;Reserviert;Spaetere Version
+6;1;UINT16;Phasenanforderung;1/3;Reserviert;Spaetere Version
+7;1;UINT16;Intern ausgewaehlte Phasenzahl;1/3;R;"Nr_Of_Phases_Charging; kein Messwert"
+8;1;UINT16;RFID-Autorisierung;0/1;Reserviert;Separate Quellen existieren noch nicht
+9;1;INT16;Temperatur;Grad C;R;TempEVSE
+10;1;INT16;EV Strom L1;0.1 A;R;EVMeter.Irms[0]
+11;1;INT16;EV Strom L2;0.1 A;R;EVMeter.Irms[1]
+12;1;INT16;EV Strom L3;0.1 A;R;EVMeter.Irms[2]
+13;1;INT16;EV Wirkleistung gesamt;W;R;EVMeter.PowerMeasured
+14;2;INT32;Energie Ladevorgang;Wh;R;"EVMeter.EnergyCharged; High Word zuerst"
+16;2;INT32;Importenergie gesamt;Wh;R;"EVMeter.Import_active_energy; High Word zuerst"
+18;1;UINT16;Heartbeat;Zaehler;Reserviert;Spaetere Version
+19;1;UINT16;Heartbeat-Status;0/1;Reserviert;Spaetere Version
+20;1;UINT16;Bestehender Zugangsstatus;Code;R;AccessStatus 0=OFF 1=ON 2=PAUSE
+21;1;UINT16;EV-Zaehler Rest-Timeout;s;R;"EVMeter.Timeout; kein Gueltigkeitsnachweis, auch bei Boot voreingestellt"
+22;1;INT16;Wirkleistung L1;W;R;EVMeter.Power[0]
+23;1;INT16;Wirkleistung L2;W;R;EVMeter.Power[1]
+24;1;INT16;Wirkleistung L3;W;R;EVMeter.Power[2]
+25;1;UINT16;EV-Zaehler Typ;Code;R;"EVMeter.Type; Eastron3P=4 InvEastrn=5"
+26;1;UINT16;Konfiguriertes Maximum;A;R;"MaxCurrent; nicht neue Loxone-Leistungsgrenze"
+27;1;UINT16;RCM konfiguriert;0/1;R;"RCmon; kein Nachweis funktionierender Schutzeinrichtung"

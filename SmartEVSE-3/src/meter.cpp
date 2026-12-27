@@ -3,6 +3,9 @@
 #include <meter.h>
 #include <modbus.h>
 #include "esp32.h"
+#if defined(LOXONE_LIMITER_TEST)
+#include "loxone_limiter_esp.h"
+#endif
 
 extern unsigned long pow_10[10];
 extern void CalcIsum(void);
@@ -553,6 +556,10 @@ void Meter::ResponseToMeasurement(ModBus MB) {
             } else {
                 if (receiveCurrentMeasurement(MB)) {
                     setTimeout(COMM_EVTIMEOUT);
+#if defined(LOXONE_LIMITER_TEST)
+                    if (this == &EVMeter && (Type == EM_EASTRON3P || Type == EM_EASTRON3P_INV))
+                        loxoneMeterSeen(Type, Address);
+#endif
                 }
                 CalcImeasured();
             }

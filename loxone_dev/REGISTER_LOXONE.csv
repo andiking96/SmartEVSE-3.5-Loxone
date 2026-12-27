@@ -1,0 +1,37 @@
+Adresse;Worte;Typ;Zugriff;Einheit;Beschreibung
+0;1;UINT16;R;;Original EVSE-State
+1;1;UINT16;R;;Fehlerbitmaske
+2;1;UINT16;R;0/1;Fahrzeug erkannt (Pilot diagnostisch)
+3;1;UINT16;R;0/1;State C (kein Schütznachweis)
+4;1;UINT16;R;0,1 A;Upstream Stromvorgabe
+7;1;UINT16;R;Phasen;Ausgewählte Phasen (kein Schütznachweis)
+9;1;INT16;R;Grad C;Temperatur
+10;3;INT16;R;0,1 A;EV-Zähler Ströme L1 L2 L3
+13;1;INT16;R;W;EV-Zähler Gesamtleistung
+14;2;INT32;R;Wh;Energie Ladevorgang High zuerst
+16;2;INT32;R;Wh;Import Energie High zuerst
+20;1;UINT16;R;;Original Access (0 aus, 1 an, 2 Pause)
+21;1;UINT16;R;;Original Zähler-Timeout
+22;3;INT16;R;W;Leistung L1 L2 L3
+25;1;UINT16;R;;EV-Zählertyp
+26;1;UINT16;R;A;Konfigurierter Maximalstrom
+27;1;UINT16;R;0/1;RCM konfiguriert (kein Funktionsnachweis)
+28;1;UINT16;R;0/1;OCPP-Modus aktiv
+29;1;UINT16;R;Phasen;Übernommene externe Phasenanforderung
+30;1;UINT16;R;;RFID Ereignis High (nur Miniserver)
+31;1;UINT16;R;;RFID Ereignis Low (nur Miniserver)
+32;1;UINT16;R;Bytes;UID-Länge (4/6/7)
+33;4;UINT16;R;;UID (Bytefolge High/Low pro Wort; Nullpadding)
+37;1;UINT16;R;0/1;RFID-Ereignis gültig
+100;1;UINT16;RW;0,1 A;Ladestromvorgabe 0 für Pause oder 60–160
+101;1;UINT16;RW;;Bestätigtes RFID-Ereignis High, bei OCPP=0
+102;1;UINT16;RW;;Bestätigtes RFID-Ereignis Low, bei OCPP=0
+103;1;UINT16;RW;0/1;Leistungsfreigabe
+104;1;UINT16;RW;;Lebenszeichen Commit mit neuem Wert
+105;1;UINT16;R;;Lease Flags Bit 0 frisch Bit 1 Sequenz bekannt Bit 2 Strom aktiv
+106;1;UINT16;R;;Lease Reason 1 Timeout 2 Pause 4 Nullvorgabe 0 sonst
+107;1;UINT16;R;0,1 A;Aktiver Lease-Strom, nicht gemessener Strom
+108;1;UINT16;R;;Bestätigtes aktives RFID-Ereignis High
+109;1;UINT16;R;;Bestätigtes aktives RFID-Ereignis Low
+110;1;UINT16;RW;Phasen;Externe Phasenanforderung 1 oder 3, vor Commit schreiben
+111;1;UINT16;R;Phasen;Aktive bestätigte Phasenanforderung, 0 bei abgelaufener Lease

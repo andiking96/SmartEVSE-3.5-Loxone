@@ -34,6 +34,27 @@ static spi_host_device_t   s_spi_host = SPI3_HOST; // VSPI
 static esp_netif_t *s_eth_netif = NULL;
 static esp_eth_handle_t s_eth_handle = NULL;
 
+#if defined(LOXONE_TCP_ETHERNET)
+static portMUX_TYPE loxoneLanMux = portMUX_INITIALIZER_UNLOCKED;
+static LoxoneLanEndpoint loxoneLanEndpoint = {0, 0};
+
+static void publishLoxoneEndpoint(uint32_t ip) {
+    portENTER_CRITICAL(&loxoneLanMux);
+    // Duplicate GOT_IP for the same address does not renew or cancel a lease.
+    if (loxoneLanEndpoint.ip != ip) {
+        loxoneLanEndpoint.ip = ip;
+        ++loxoneLanEndpoint.generation;
+    }
+    portEXIT_CRITICAL(&loxoneLanMux);
+}
+LoxoneLanEndpoint ch390_lan_endpoint() {
+    portENTER_CRITICAL(&loxoneLanMux);
+    const auto result = loxoneLanEndpoint;
+    portEXIT_CRITICAL(&loxoneLanMux);
+    return result;
+}
+#endif
+
 // ---------- Low-level SPI register access ----------
 
 static esp_err_t ch390_reg_read(uint8_t reg, uint8_t *val) {
@@ -966,6 +987,9 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
         _LOG_I("Ethernet Link Up - MAC: %02X:%02X:%02X:%02X:%02X:%02X\n",
                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         EthConnected = true;
+#if defined(LOXONE_TCP_ETHERNET)
+        publishLoxoneEndpoint(0);
+#endif
         // Defer WiFi handling to network_loop() — event task stack is too small
         WIFImodeChanged = true;
         break;
@@ -973,6 +997,9 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
         _LOG_I("Ethernet Link Down\n");
         EthConnected = false;
         EthHasIP = false;
+#if defined(LOXONE_TCP_ETHERNET)
+        publishLoxoneEndpoint(0);
+#endif
         // Defer WiFi re-enable to network_loop() — event task stack is too small
         WIFImodeChanged = true;
         break;
@@ -986,6 +1013,9 @@ static void eth_event_handler(void *arg, esp_event_base_t event_base,
         _LOG_W("Ethernet Stopped\n");
         EthConnected = false;
         EthHasIP = false;
+#if defined(LOXONE_TCP_ETHERNET)
+        publishLoxoneEndpoint(0);
+#endif
         break;
     default:
         break;
@@ -1005,6 +1035,10 @@ static void eth_got_ip_handler(void *arg, esp_event_base_t event_base,
     snprintf(eth_ip_str, sizeof(eth_ip_str), IPSTR, IP2STR(&ip->ip));
     _LOG_I("Ethernet Got IP: %s\n", eth_ip_str);
     EthHasIP = true;
+#if defined(LOXONE_TCP_ETHERNET)
+    if (EthConnected && event->esp_netif == s_eth_netif)
+        publishLoxoneEndpoint(ip->ip.addr);
+#endif
 
     _LOG_I("Ethernet Netmask: " IPSTR " GW: " IPSTR "\n",
            IP2STR(&ip->netmask), IP2STR(&ip->gw));
@@ -1028,6 +1062,9 @@ static void eth_lost_ip_handler(void *arg, esp_event_base_t event_base,
     (void)event_data;
     EthHasIP = false;
     eth_ip_str[0] = '\0';
+#if defined(LOXONE_TCP_ETHERNET)
+    publishLoxoneEndpoint(0);
+#endif
     _LOG_W("Ethernet lost IP\n");
 }
 

@@ -23,6 +23,10 @@ char RequiredEVCCID[32] = "";                                               // R
 
 #include <WiFi.h>
 #include "network_common.h"
+#if defined(LOXONE_COMPLETE)
+#include "loxone_limiter_esp.h"
+#include <atomic>
+#endif
 #include "esp_ota_ops.h"
 #include "mbedtls/md_internal.h"
 
@@ -95,7 +99,11 @@ const char StrStateNameWeb[15][17] = {"Ready to Charge", "Connected to EV", "Cha
 const char StrErrorNameWeb[9][20] = {"None", "No Power Available", "Communication Error", "Temperature High", "EV Meter Comm Error", "RCM Tripped", "RCM Test", "Test IO", "Flash Error"};
 const char StrMode[3][8] = {"Normal", "Smart", "Solar"};
 const char StrRFIDStatusWeb[8][20] = {"Ready to read card","Present", "Card Stored", "Card Deleted", "Card already stored", "Card not in storage", "Card Storage full", "Invalid" };
+#if defined(LOXONE_COMPLETE)
+extern const char StrRFIDReader[7][10] = {"Disabled", "EnableAll", "EnableOne", "Learn", "Delete", "DeleteAll", "Lox/OCPP"};
+#else
 extern const char StrRFIDReader[7][10] = {"Disabled", "EnableAll", "EnableOne", "Learn", "Delete", "DeleteAll", "Rmt/OCPP"};
+#endif
 bool BuzzerPresent = false;
 
 // The following data will be updated by eeprom/storage data at powerup:
@@ -216,6 +224,10 @@ std::shared_ptr<MicroOcpp::Configuration> OcppUnlockConnectorOnEVSideDisconnect;
 std::shared_ptr<MicroOcpp::Transaction> OcppLockingTx; // Transaction which locks connector until same RFID card is presented again
 
 bool OcppTrackPermitsCharge = false;
+#if defined(LOXONE_COMPLETE)
+static std::atomic<bool> loxoneOcppPermission{false};
+bool loxoneOcppAllowed() { return loxoneOcppPermission.load(); }
+#endif
 bool OcppTrackAccessBit = false;
 uint8_t OcppTrackCPvoltage = PILOT_NOK; //track positive part of CP signal for OCPP transaction logic
 MicroOcpp::MOcppMongooseClient *OcppWsClient;
@@ -447,6 +459,7 @@ void getButtonState() {
 }
 
 
+#if MQTT
 String readMqttCaCert() {
     if (!LittleFS.exists("/mqtt_ca.pem")) {
         _LOG_A("No /mqtt_ca.pem found.\n");
@@ -478,7 +491,6 @@ void writeMqttCaCert(const String& cert) {
     _LOG_D("Wrote %d bytes to /mqtt_ca.pem.\n", cert.length());
 }
 
-#if MQTT
 void mqtt_receive_callback(const String topic, const String payload) {
     if (topic == MQTTprefix + "/Set/Mode") {
         if (payload == "Off") {
@@ -1084,6 +1096,10 @@ void mqttSmartEVSEPublishData() {
  * Validate setting ranges and dependencies
  */
 void validate_settings(void) {
+#if defined(LOXONE_COMPLETE)
+    WIFImode = 0;
+    AutoUpdate = 0;
+#endif
     uint8_t i;
     uint16_t value;
 
@@ -1283,7 +1299,9 @@ void read_settings() {
         CableLock = preferences.getUChar("CableLock", CABLE_LOCK);
         LCDPin = preferences.getUShort("LCDPin", 0);
         AutoUpdate = preferences.getUChar("AutoUpdate", AUTOUPDATE);
+#if MQTT
         MQTTSmartServer = preferences.getBool("MQTTSmartServer", APPSERVER);
+#endif
 
         EnableC2 = (EnableC2_t) preferences.getUShort("EnableC2", ENABLE_C2);
         String Interval = preferences.getString("intervals_json", "");
@@ -1294,6 +1312,11 @@ void read_settings() {
         maxTemp = preferences.getUShort("maxTemp", MAX_TEMPERATURE);
         LedMode = preferences.getUChar("LedMode", 0);
         OcppMode = preferences.getUChar("OcppMode", OCPP_MODE);
+#if defined(LOXONE_COMPLETE)
+        WIFImode = 0;
+        AutoUpdate = 0;
+        AccessStatus = OFF; // require new authorization after reboot
+#endif
 
         preferences.end();                                  
 
@@ -1368,7 +1391,9 @@ void write_settings(void) {
     PREFS_PUT_UCHAR_IF_CHANGED("LCDlock", LCDlock);
     PREFS_PUT_UCHAR_IF_CHANGED("CableLock", CableLock);
     PREFS_PUT_USHORT_IF_CHANGED("LCDPin", LCDPin);
+#if MQTT
     PREFS_PUT_BOOL_IF_CHANGED("MQTTSmartServer", MQTTSmartServer);
+#endif
     PREFS_PUT_UCHAR_IF_CHANGED("LedMode", LedMode);
     PREFS_PUT_UCHAR_IF_CHANGED("OcppMode", OcppMode);
 
@@ -1516,6 +1541,20 @@ struct MgChunkPrint : public Print {
 // handles URI, returns true if handled, false if not
 bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerRequest* request) {
 //    if (mg_match(hm->uri, mg_str("/settings"), NULL)) {               // REST API call?
+#if defined(LOXONE_COMPLETE)
+    if (mg_http_match_uri(hm, "/loxone")) {
+        if (hm->method.len != 3 || memcmp(hm->method.buf, "GET", 3)) {
+            mg_http_reply(c, 405, "Content-Type: text/plain\r\n", "GET only");
+            return true;
+        }
+        const auto v = loxoneRequestSnapshot();
+        mg_http_reply(c, 200, "Content-Type: application/json\r\nCache-Control: no-store\r\n",
+            "{\"lease\":%u,\"current_da\":%u,\"auth_mode\":\"%s\",\"authorization\":%u,\"planned_phases\":%u}",
+            unsigned(v.leaseFresh), unsigned(v.currentDA), OcppMode ? "OCPP" : "Loxone",
+            unsigned(OcppMode ? loxoneOcppAllowed() : v.cardAllowed), unsigned(loxonePlannedPhases()));
+        return true;
+    }
+#endif
     if (mg_http_match_uri(hm, "/settings")) {                            // REST API call?
       if (!memcmp("GET", hm->method.buf, hm->method.len)) {                     // if GET
         String mode = "N/A";
@@ -1614,11 +1653,13 @@ bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerR
         doc["evse"]["rfidreader"] = StrRFIDReader[RFIDReader];
         doc["evse"]["nrofphases"] = Nr_Of_Phases_Charging;
         doc["evse"]["rfid"] = !RFIDReader ? "Not Installed" : RFIDstatus >= 8 ? "NOSTATUS" : StrRFIDStatusWeb[RFIDstatus];
+#if !defined(LOXONE_COMPLETE)
         if (RFIDReader) {
             char buf[15];
             printRFID(buf);
             doc["evse"]["rfid_lastread"] = buf;
         }
+#endif
 
         doc["settings"]["charge_current"] = Balanced[0];
         doc["settings"]["override_current"] = OverrideCurrent;
@@ -1765,7 +1806,12 @@ bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerR
         return true;
       } else if (!memcmp("POST", hm->method.buf, hm->method.len)) {                     // if POST
         if(request->hasParam("mqtt_update")) {
-            return false;                                                       // handled in network.cpp
+#if MQTT
+            return false;  // handled in network_common.cpp
+#else
+            mg_http_reply(c, 403, "Content-Type: text/plain\r\n", "Not supported in this build");
+            return true;
+#endif
         }
         DynamicJsonDocument doc(512); // https://arduinojson.org/v6/assistant/
 
@@ -2305,6 +2351,10 @@ bool handle_URI(struct mg_connection *c, struct mg_http_message *hm,  webServerR
         return true;
 
     } else if (mg_http_match_uri(hm, "/rfid") && !memcmp("POST", hm->method.buf, hm->method.len)) {
+#if defined(LOXONE_COMPLETE)
+        mg_http_reply(c, 403, "Content-Type: text/plain\r\n", "Physical RFID reader required");
+        return true;
+#endif
         DynamicJsonDocument doc(200);
 
         uint8_t RFIDReader = getItemValue(MENU_RFIDREADER);
@@ -2805,6 +2855,9 @@ void ocppDeinit() {
     }
 
     OcppTrackPermitsCharge = false;
+#if defined(LOXONE_COMPLETE)
+    loxoneOcppPermission.store(false);
+#endif
     OcppTrackAccessBit = false;
     OcppTrackCPvoltage = PILOT_NOK;
     OcppCurrentLimit = -1.f;
@@ -2913,6 +2966,9 @@ void ocppLoop() {
             setAccess(OFF);
         }
         OcppTrackPermitsCharge = ocppPermitsCharge();
+#if defined(LOXONE_COMPLETE)
+        loxoneOcppPermission.store(OcppTrackPermitsCharge);
+#endif
 
         // Check if OCPP charge permission has been revoked by other module
         // Don't end the transaction if Access is OFF due to delayed charging

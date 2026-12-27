@@ -17,6 +17,12 @@
 
 #include <WiFi.h>
 #include "network_common.h"
+#if defined(LOXONE_LIMITER_TEST)
+#include "loxone_limiter_esp.h"
+#if defined(LOXONE_COMPLETE)
+#include <atomic>
+#endif
+#endif
 #include "esp_ota_ops.h"
 #include "mbedtls/md_internal.h"
 
@@ -65,7 +71,9 @@ uint16_t GridRelayMaxSumMains = GRID_RELAY_MAX_SUMMAINS;                    // M
                                                                             // The relay is only allowed on the Master
 bool GridRelayOpen = false;                                                 // The read status of the relay
 bool CustomButton = false;                                                  // The status of the custom button
+#if MQTT
 bool MqttButtonState = false;                                               // The status of the button send via MQTT
+#endif
 uint16_t MaxCurrent = MAX_CURRENT;                                          // Max Charge current (A)
 uint16_t MinCurrent = MIN_CURRENT;                                          // Minimal current the EV is happy with (A)
 uint8_t Mode = MODE;                                                        // EVSE mode (0:Normal / 1:Smart / 2:Solar)
@@ -222,9 +230,11 @@ extern void requestNodeStatus(uint8_t NodeNr);
 extern uint8_t processAllNodeStates(uint8_t NodeNr);
 extern void BroadcastCurrent(void);
 extern void CheckRFID(void);
+#if MQTT
 extern void mqttPublishData();
 extern void mqttSmartEVSEPublishData();
 extern bool MQTTclientSmartEVSE_AppConnected;
+#endif
 extern void DisconnectEvent(void);
 extern char EVCCID[32];
 extern char RequiredEVCCID[32];
@@ -275,32 +285,46 @@ void Button::HandleSwitch(void)
             case 1: // Access Button
                 setAccess(AccessStatus == ON ? OFF : ON);           // Toggle AccessStatus OFF->ON->OFF (old behaviour) or PAUSE->ON
                 _LOG_I("Access: %d\n", AccessStatus);
+#if MQTT
                 MqttButtonState = !MqttButtonState;
+#endif
                 break;
             case 2: // Access Switch
                 setAccess(ON);
+#if MQTT
                 MqttButtonState = true;
+#endif
                 break;
             case 3: // Smart-Solar Button
+#if MQTT
                 MqttButtonState = true;
+#endif
                 break;
             case 4: // Smart-Solar Switch
                 if (Mode == MODE_SOLAR && AccessStatus == ON) {
                     setMode(MODE_SMART);
                 }
+#if MQTT
                 MqttButtonState = true;
+#endif
                 break;
             case 5: // Grid relay
                 GridRelayOpen = false;
+#if MQTT
                 MqttButtonState = true;
+#endif
                 break;
             case 6: // Custom button B
                 CustomButton = !CustomButton;
+#if MQTT
                 MqttButtonState = CustomButton;
+#endif
                 break;
             case 7: // Custom button S
                 CustomButton = true;
+#if MQTT
                 MqttButtonState = CustomButton;
+#endif
                 break;
             default:
                 if (State == STATE_C) {                             // Menu option Access is set to Disabled
@@ -329,7 +353,9 @@ void Button::HandleSwitch(void)
         switch (Switch) {
             case 2: // Access Switch
                 setAccess(OFF);
+#if MQTT
                 MqttButtonState = false;
+#endif
                 break;
             case 3: // Smart-Solar Button
                 if ((tmpMillis < TimeOfPress + 1500) && AccessStatus == ON) {                            // short press
@@ -344,21 +370,29 @@ void Button::HandleSwitch(void)
                     MaxSumMainsTimer = 0;
                     LCDTimer = 0;
                 }
+#if MQTT
                 MqttButtonState = false;
+#endif
                 break;
             case 4: // Smart-Solar Switch
                 if (Mode == MODE_SMART && AccessStatus == ON) setMode(MODE_SOLAR);
+#if MQTT
                 MqttButtonState = false;
+#endif
                 break;
             case 5: // Grid relay
                 GridRelayOpen = true;
+#if MQTT
                 MqttButtonState = false;
+#endif
                 break;
             case 6: // Custom button B
                 break;
             case 7: // Custom button S
                 CustomButton = false;
+#if MQTT
                 MqttButtonState = CustomButton;
+#endif
                 break;
             default:
                 break;
@@ -576,9 +610,95 @@ void SetCPDuty(uint32_t DutyCycle){
     CurrentPWM = DutyCycle;
 }
 
+#if defined(LOXONE_LIMITER_TEST)
+void setStatePowerUnavailable(void);
+// Additional restrictive gate for the user's fixed-cable standalone NORMAL installation.
+// This never creates an authorization. All pre-existing pilot/diode/error checks remain.
+#if defined(LOXONE_COMPLETE)
+static std::atomic<uint8_t> plannedPhases{0};
+uint8_t loxonePlannedPhases() { return plannedPhases.load(); }
+static void loxoneUpdateControl() {
+    // All changes to the chosen phase and original authorization originate here,
+    // from the existing EVSE state task. The network task can only stage a request.
+    static uint8_t priorOcppMode = OcppMode;
+    static uint32_t lastGrantedEvent = 0;
+    static bool wasConnected = false;
+    if (OcppMode != priorOcppMode) {
+        loxoneTagClear();
+        lastGrantedEvent = 0;
+        priorOcppMode = OcppMode;
+        setAccess(OFF);
+    }
+    // Clear the RFID authorization once the vehicle was present and is unplugged.
+    // Avoid treating an intentionally disconnected CP signal as a physical unplug.
+    if (!PilotDisconnected && (pilot == PILOT_9V || pilot == PILOT_6V)) wasConnected = true;
+    if (!PilotDisconnected && pilot == PILOT_12V && wasConnected) {
+        wasConnected = false;
+        if (!OcppMode) { loxoneTagClear(); setAccess(OFF); }
+    }
+    const auto request = loxoneRequestSnapshot();
+    // OCPP owns the original Access flag when enabled. Otherwise grant access
+    // once per actual card event acknowledged by the trusted Miniserver.
+    if (!OcppMode && RFIDReader == 6 && request.cardAllowed &&
+        request.cardEvent != lastGrantedEvent) {
+        lastGrantedEvent = request.cardEvent;
+        setAccess(ON);
+    }
+    // External phase selection only: no automatic phase thresholds or dwell planner.
+    const uint8_t phase = request.leaseFresh && (request.phase == 1 || request.phase == 3)
+        ? request.phase : 0;
+    plannedPhases.store(phase);
+    // Updating the phase selection is allowed only in existing de-energized
+    // states. A mismatch during B/C yields zero limit and the normal C1/B1 stop.
+    if (EnableC2 == AUTO && phase && 
+        (State == STATE_A || (State == STATE_B1 && !ChargeDelay && !PilotDisconnected))) {
+        Nr_Of_Phases_Charging = phase;
+        Switching_Phases_C2 = NO_SWITCH;
+    }
+}
+#endif
+static uint16_t loxoneLocalLimit() {
+    // Always advance lease expiration, even while local access/config inhibits charging.
+#if defined(LOXONE_COMPLETE)
+    const auto request = loxoneRequestSnapshot();
+    const uint8_t phase = plannedPhases.load();
+    if (RFIDReader != 6 || EnableC2 != AUTO ||
+        (OcppMode ? !loxoneOcppAllowed() : !request.cardAllowed) ||
+        !request.leaseFresh || (phase != 1 && phase != 3) ||
+        request.phase != phase || phase != Nr_Of_Phases_Charging) return 0;
+    uint16_t cap = request.currentDA;
+#else
+    uint16_t cap = loxoneLeaseLimit();
+    if (OcppMode) return 0;
+#endif
+    if (AccessStatus != ON || ErrorFlags != NO_ERROR || RCmon != 1 ||
+        LoadBl != 0 || Mode != MODE_NORMAL || Config != 1 ||
+        CPDutyOverride || (EVMeter.Type != EM_EASTRON3P && EVMeter.Type != EM_EASTRON3P_INV) ||
+        !EVMeter.Timeout || !loxoneMeterFresh(EVMeter.Type, EVMeter.Address))
+        return 0;
+    const uint32_t maxDA = uint32_t(MaxCurrent)*10;
+    if (maxDA < cap) cap = uint16_t(maxDA);
+    if (GridRelayOpen) {
+        const uint32_t gridDA = uint32_t(GridRelayMaxSumMains)*10 / (Force_Single_Phase_Charging() ? 1 : 3);
+        if (gridDA < cap) cap = uint16_t(gridDA);
+    }
+    if (cap > 160) cap = 160;
+    return cap >= uint32_t(MinCurrent)*10 && cap >= 60 ? cap : 0;
+}
+#endif
+
 // Set Charge Current 
 // Current in Amps * 10 (160 = 16A)
 void SetCurrent(uint16_t current) {
+#if defined(LOXONE_LIMITER_TEST)
+    const uint16_t limit = loxoneLocalLimit();
+    if (current > limit) current = limit;
+    if (current < uint32_t(MinCurrent)*10 || current < 60) {
+        // Never retain an old higher PWM or turn an invalid low current into 6A.
+        if (State == STATE_B || State == STATE_C) setStatePowerUnavailable();
+        return;
+    }
+#endif
     uint32_t DutyCycle;
 
     if ((current >= (MIN_CURRENT * 10)) && (current <= 510)) DutyCycle = current / 0.6;
@@ -612,6 +732,18 @@ void setPilot(bool On) {
 
 
 void setState(uint8_t NewState) { //c
+#if defined(LOXONE_COMPLETE)
+    // Only the normal B->C pilot path may close contactors in this standalone profile.
+    if (NewState == STATE_C && (State != STATE_B || pilot != PILOT_6V || ChargeDelay ||
+        Switching_Phases_C2 != NO_SWITCH)) return;
+#endif
+#if defined(LOXONE_LIMITER_TEST)
+    // Final additional veto for EVERY existing call path entering C.
+    if (NewState == STATE_C && !loxoneLocalLimit()) {
+        if (State == STATE_A || State == STATE_B1 || State == STATE_C1) return;
+        NewState = State == STATE_C ? STATE_C1 : STATE_B1;
+    }
+#endif
     if (State != NewState) {
         char Str[50];
         snprintf(Str, sizeof(Str), "%02d:%02d:%02d STATE %s -> %s\n",timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec, StrStateName[State], StrStateName[NewState] );
@@ -893,6 +1025,11 @@ void CalcBalancedCurrent(char mod) {
     // Override current temporary if set
     if (OverrideCurrent)
         ChargeCurrent = OverrideCurrent;
+#if defined(LOXONE_LIMITER_TEST)
+    // Cap (never replace or increase) the upstream request after REST/MQTT override.
+    const uint16_t limit = loxoneLocalLimit();
+    if (ChargeCurrent > limit) ChargeCurrent = limit;
+#endif
 
     BalancedMax[0] = ChargeCurrent;
                                                                                 // update BalancedMax[0] if the MAX current was adjusted using buttons or CLI
@@ -919,10 +1056,12 @@ void CalcBalancedCurrent(char mod) {
         else
             IsetBalanced = ChargeCurrent;                                       // No Load Balancing in Normal Mode. Set current to ChargeCurrent (fix: v2.05)
 
+#if !defined(LOXONE_COMPLETE)
         if (Nr_Of_Phases_Charging != 3) {
             Switching_Phases_C2 = GOING_TO_SWITCH_3P;
             _LOG_D("Normal mode is always 3-phase\n");
-        }                    
+        }
+#endif                    
     } //end MODE_NORMAL
     else { // start MODE_SOLAR || MODE_SMART
         if (Mode == MODE_SOLAR && State == STATE_B) {
@@ -1342,7 +1481,13 @@ void Timer1S_singlerun(void) {
     // Check if there is a RFID card in front of the reader
     if (RFIDReader) {
         if (ReadCardId() ) {
-            CheckRFID();
+#if defined(LOXONE_COMPLETE)
+            if (RFIDReader == 6 && !OcppMode) {
+                if (!RFIDstatus) loxoneTagSeen(RFID, true);
+                RFIDstatus = 1; // physical card read; NOT an authorization
+            } else
+#endif
+                CheckRFID();
         } else {
             RFIDstatus = 0;
         }
@@ -2381,6 +2526,18 @@ void Timer10ms_singlerun(void) {
     // sample the Pilot line
     pilot = Pilot();
 
+#if defined(LOXONE_COMPLETE)
+    loxoneUpdateControl();
+#endif
+#if defined(LOXONE_LIMITER_TEST)
+    // Independent of the potentially blocked network loop; existing C1/B1 stop path.
+    // Do not return early: upstream RCM and CP processing still runs.
+    if (!loxoneLocalLimit() && (State == STATE_B || State == STATE_C ||
+         State == STATE_COMM_B || State == STATE_COMM_C || State == STATE_COMM_B_OK ||
+         State == STATE_COMM_C_OK || State == STATE_ACTSTART))
+        setStatePowerUnavailable();
+#endif
+
     // ############### EVSE State A #################
 
     if (State == STATE_A || State == STATE_COMM_B || State == STATE_B1) {
@@ -2401,6 +2558,9 @@ void Timer10ms_singlerun(void) {
             if (!EVMeter.ResetKwh) EVMeter.ResetKwh = 1;                    // when set, reset EV kWh meter on state B->C change.
         } else if ( pilot == PILOT_9V && ErrorFlags == NO_ERROR
             && ChargeDelay == 0 && AccessStatus == ON && State != STATE_COMM_B
+#if defined(LOXONE_LIMITER_TEST)
+            && loxoneLocalLimit() != 0
+#endif
 #if MODEM
             && State != STATE_MODEM_REQUEST && State != STATE_MODEM_WAIT && State != STATE_MODEM_DONE   // switch to State B ?
 #endif
@@ -2451,7 +2611,11 @@ void Timer10ms_singlerun(void) {
 
         } else if (pilot == PILOT_6V && ++StateTimer > 50) {                // When switching from State B to C, make sure pilot is at 6V for at least 500ms
                                                                             // Fixes https://github.com/dingo35/SmartEVSE-3.5/issues/40
-            if (DiodeCheck == 1 && ErrorFlags == NO_ERROR && ChargeDelay == 0 && AccessStatus == ON) {
+            if (DiodeCheck == 1 && ErrorFlags == NO_ERROR && ChargeDelay == 0 && AccessStatus == ON
+#if defined(LOXONE_LIMITER_TEST)
+                && loxoneLocalLimit() != 0
+#endif
+                ) {
                 if (EVMeter.Type && EVMeter.ResetKwh) {
                     EVMeter.EnergyMeterStart = EVMeter.Energy;              // store kwh measurement at start of charging.
                     EVMeter.EnergyCharged = EVMeter.Energy - EVMeter.EnergyMeterStart; // Calculate Energy
@@ -2635,7 +2799,14 @@ uint8_t setItemValue(uint8_t nav, uint16_t val) {
         SETITEM(MENU_EMCUSTOM_EREGISTER, EMConfig[EM_CUSTOM].ERegister)
         SETITEM(MENU_EMCUSTOM_EDIVISOR, EMConfig[EM_CUSTOM].EDivisor)
         SETITEM(MENU_RFIDREADER, RFIDReader)
+#if defined(LOXONE_COMPLETE)
+        case MENU_AUTOUPDATE:
+            if (val) return 0;
+            AutoUpdate = 0;
+            break;
+#else
         SETITEM(MENU_AUTOUPDATE, AutoUpdate)
+#endif
         SETITEM(MENU_LEDMODE, LedMode)
         SETITEM(STATUS_SOLAR_TIMER, SolarStopTimer)
         SETITEM(STATUS_CONFIG_CHANGED, ConfigChanged)
@@ -2659,13 +2830,20 @@ uint8_t setItemValue(uint8_t nav, uint16_t val) {
             EMConfig[EM_CUSTOM].DataType = (mb_datatype)val;
             break;
         case MENU_APPSERVER:
+#if MQTT
             MQTTSmartServer = val;
             MQTTSmartServerChanged = true;                                      // Signal network_loop() to handle reconnect
+#else
+            if (val) return 0; // keep legacy item/register ID but reject enabling
+#endif
             break;
         case MENU_RCMON:
             RCmon = val;
             break;
         case MENU_WIFI:
+#if defined(LOXONE_COMPLETE)
+            if (val) return 0;
+#endif
             WIFImode = val;
             break;
         case MENU_LCDPIN:
@@ -2830,7 +3008,11 @@ uint16_t getItemValue(uint8_t nav) {
         case MENU_RCMON:
             return RCmon;
         case MENU_APPSERVER:
+#if MQTT
             return MQTTSmartServer;
+#else
+            return 0;
+#endif
         case MENU_LEDMODE:
             return LedMode;
         case STATUS_SERIAL:

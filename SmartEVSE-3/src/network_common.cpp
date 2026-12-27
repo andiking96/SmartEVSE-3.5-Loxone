@@ -7,6 +7,9 @@
 #include "mbedtls/sha256.h"
 #include "utils.h"
 #include "network_common.h"
+#if defined(LOXONE_TCP_READONLY)
+#include "loxone_modbus_tcp.h"
+#endif
 #include "glcd.h"
 #include "esp32.h"
 #include <ArduinoJson.h>
@@ -51,6 +54,8 @@ struct mg_mgr mgr;  // Mongoose event manager. Holds all connections
 String APhostname;
 String APpassword = "00000000";
 
+bool WIFImodeChanged = false;               // Flag to trigger handleWIFImode() from network_loop()
+
 #if MQTT
 // MQTT connection info
 String MQTTuser;
@@ -64,7 +69,6 @@ bool MQTTenabled = false;
 bool MQTTtls = false;
 bool MQTTSmartServer = false;               // Use mqtt.smartevse.nl server, can be set from the LCD menu
 bool MQTTSmartServerChanged = false;        // Flag to trigger reconnect from network_loop()
-bool WIFImodeChanged = false;               // Flag to trigger handleWIFImode() from network_loop()
 String MQTTprivatePassword;                 // mqtt.smartevse.nl pre calculated password (hash of ec_private key)
 #endif
 
@@ -2445,9 +2449,11 @@ static void fn_http_server(struct mg_connection *c, int ev, void *ev_data) {
             String json;
             serializeJson(doc, json);
             mg_http_reply(c, 200, "Content-Type: application/json\r\n", "%s\r\n", json.c_str());    // Yes. Respond JSON
+#if MQTT
         } else if (mg_http_match_uri(hm, "/mqtt_ca_cert") && !memcmp("GET", hm->method.buf, hm->method.len)) {
             String cert = readMqttCaCert();
             mg_http_reply(c, 200, "Content-Type: text/plain\r\n", "%s\r\n", cert.c_str());
+#endif
         } else {                                                                    // if everything else fails, serve static page
             // Cache ".webp" or ".ico" image files for one year without revalidation or server checks.
             if (mg_match(hm->uri, mg_str("#.webp"), NULL) ||
@@ -2642,6 +2648,14 @@ void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
 
 
 void handleWIFImode() {
+#if defined(LOXONE_COMPLETE)
+    WIFImode = 0;
+    if (WiFi.getMode() != WIFI_OFF) {
+        WiFi.softAPdisconnect(true);
+        WiFi.disconnect(true);
+    }
+    return;
+#endif
 #if SMARTEVSE_VERSION >= 30 && SMARTEVSE_VERSION < 40
     // Ethernet takes priority: when cable is connected, disable WiFi
     if (EthConnected) {
@@ -2689,6 +2703,7 @@ void handleWIFImode() {
     }    
 }
 
+#if MQTT
 // Compute SHA256 hash of raw 32-byte EC private key
 // Returns first 32 hex chars of hash
 String getEcPrivateKeyHashRaw(const unsigned char* key) {
@@ -2731,6 +2746,8 @@ String getEcPrivateKeyHash(const String& pem) {
     return getEcPrivateKeyHashRaw(der + 7);
 }
 
+#endif // MQTT
+
 // Setup Wifi 
 void WiFiSetup(void) {
     // We might need some sort of authentication in the future.
@@ -2744,22 +2761,32 @@ void WiFiSetup(void) {
     if (preferences.begin("KeyStorage", true)) {                                // true = readonly
         hwversion = preferences.getUShort("hwversion");
         serialnr = preferences.getUInt("serialnr");
+#if MQTT
         String ec_private = preferences.getString("ec_private");
-        String ec_public = preferences.getString("ec_public");
+#endif
         preferences.end();
-
+#if MQTT
         if (ec_private.length() > 0) {
             MQTTprivatePassword = getEcPrivateKeyHash(ec_private);
         }
+#endif
         _LOG_D("NVS: hwversion=%04x serialnr=%u\n", hwversion, serialnr);
     }
 
     // Try efuses for any missing values
-    if (!serialnr || !hwversion || MQTTprivatePassword.length() == 0) {
+    if (!serialnr || !hwversion
+#if MQTT
+        || MQTTprivatePassword.length() == 0
+#endif
+    ) {
+#if MQTT
         uint8_t efuse_privatekey[32];
+#endif
         uint8_t efuse_hwversion[2];
         uint8_t efuse_serialnr[3];
+#if MQTT
         esp_efuse_read_block(EFUSE_BLK1, efuse_privatekey, 0, 32*8);
+#endif
         esp_efuse_read_block(EFUSE_BLK3, efuse_hwversion, 56, 16);
         esp_efuse_read_block(EFUSE_BLK3, efuse_serialnr, 72, 24);
 
@@ -2769,6 +2796,7 @@ void WiFiSetup(void) {
         if (!hwversion) {
             hwversion = efuse_hwversion[0] + (efuse_hwversion[1] << 8);
         }
+#if MQTT
         if (MQTTprivatePassword.length() == 0) {
             // Check if efuse has a non-zero private key
             bool hasKey = false;
@@ -2778,6 +2806,7 @@ void WiFiSetup(void) {
                 _LOG_D("Using efuse private key\n");
             }
         }
+#endif
     }
 
     // Fallback to MAC address if no serial number found
@@ -2786,7 +2815,7 @@ void WiFiSetup(void) {
         _LOG_A("No serialnr programmed, using MAC: %u\n", serialnr);
     }
     
-    _LOG_A("hwversion=%04x serialnr=%u mqtt_pwd=%s\n", hwversion, serialnr, MQTTprivatePassword.c_str());
+    _LOG_A("hwversion=%04x serialnr=%u\n", hwversion, serialnr);
 
 #ifndef SENSORBOX_VERSION
     APhostname = "SmartEVSE-" + String(serialnr);
@@ -2808,7 +2837,11 @@ void WiFiSetup(void) {
     // Prefer the strongest AP when configuring new WiFi credentials.
     WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
     WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-    WiFi.setAutoReconnect(true);                                                // Required for Arduino 3
+#if defined(LOXONE_COMPLETE)
+    WiFi.setAutoReconnect(false);
+#else
+    WiFi.setAutoReconnect(true);
+#endif                                                // Required for Arduino 3
     //WiFi.persistent(true);
     WiFi.onEvent(onWifiEvent);
 
@@ -2906,14 +2939,19 @@ void network_loop() {
         { static uint8_t _ndctr = 0; if (++_ndctr >= 15) { _ndctr = 0; netdiag_dump(); } }
 #endif
  
+#if !defined(LOXONE_COMPLETE)
         int nw = netwatchdog_tick();
         if (nw) {
             wifiDriverReload(nw == 2 ? "netwatchdog: link probes dead" : "netwatchdog: dns dead");
         }
+#endif
         reapIdleHttpConns();
         ch390_link_supervise();     // reset the CH390 while the link stays down
     }
 
+#if defined(LOXONE_TCP_READONLY)
+    loxoneModbusPoll(mgr);
+#endif
     mg_mgr_poll(&mgr, 100);                                                     // TODO increase this parameter to up to 1000 to make loop() less greedy
 
     if (NetworkConnected() && !mdnsDiscoveryHasRun &&

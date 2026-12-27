@@ -11,3 +11,8 @@ sdkconfig.*
 .DS_Store
 */.DS_Store
 .idea
+
+# Local build environments, configured client IP and generated candidate binary.
+.platformio-loxone/
+.venv-build/
+BUILD_OUTPUT/

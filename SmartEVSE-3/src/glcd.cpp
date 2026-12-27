@@ -516,12 +516,14 @@ void GLCD(void) {
             else if (EnableC2 == SOLAR_OFF)  GLCD_write_buf_str(0, 0, "Solar 1P - Smart 3P", GLCD_ALIGN_LEFT);
             else if (EnableC2 == ALWAYS_ON)  GLCD_write_buf_str(0, 0, "Three-phase Charging", GLCD_ALIGN_LEFT);
             else if (EnableC2 == AUTO)       GLCD_write_buf_str(0, 0, "Auto 3P <> 1P Charging", GLCD_ALIGN_LEFT);
+#if MQTT
         } else if (LCDNav == MENU_PAIRING && SubMenu) {
             sprintf(Str, "SmartEVSE-%u", serialnr);
             GLCD_write_buf_str(0,0, Str, GLCD_ALIGN_LEFT);
         } else if (LCDNav == MENU_APPSERVER && SubMenu) {
             if (MQTTclientSmartEVSE.connected) GLCD_write_buf_str(0, 0, "Connected to server", GLCD_ALIGN_LEFT);
             else GLCD_write_buf_str(0, 0, "No server connection", GLCD_ALIGN_LEFT);
+#endif
         } else {
             // Display IP and time in top row (Ethernet takes priority over WiFi)
             uint8_t WIFImode = getItemValue(MENU_WIFI);
@@ -1091,6 +1093,7 @@ const char * getMenuItemOption(uint8_t nav) {
             else return StrDisabled;
         case MENU_SWITCH:
             return StrSwitch[value];
+#if MQTT
         case MENU_PAIRING:
             if (SubMenu) {
                 uint32_t tempPin = random(1, 1000000);                                 // generate random PIN 1-999999 when selecting sub menu
@@ -1101,7 +1104,8 @@ const char * getMenuItemOption(uint8_t nav) {
                 sprintf(Str, "Create PIN");
             }    
             return Str;
-        case MENU_APPSERVER:        
+        case MENU_APPSERVER:
+#endif
         case MENU_AUTOUPDATE:
         case MENU_RCMON:
             if (value) return StrEnabled;
@@ -1246,17 +1250,25 @@ uint8_t getMenuItems (void) {
         MenuItems[m++] = MENU_STOP;                                             // - Stop time (min)
         MenuItems[m++] = MENU_IMPORT;                                           // - Import Current from Grid (A)
     }
+#if !defined(LOXONE_COMPLETE)
     if (Mode != MODE_NORMAL)
+#endif
         MenuItems[m++] = MENU_C2;
     MenuItems[m++] = MENU_SWITCH;                                               // External Switch on SW (0:Disable / 1:Access / 2:Smart-Solar)
     MenuItems[m++] = MENU_LEDMODE;                                              // LED mode (0:Standard / 1:Public charging station colors)
     MenuItems[m++] = MENU_RCMON;                                                // Residual Current Monitor on RCM (0:Disable / 1:Enable)
     MenuItems[m++] = MENU_RFIDREADER;                                           // RFID Reader connected to SW (0:Disable / 1:Enable / 2:Learn / 3:Delete / 4:Delate All)
+#if !defined(LOXONE_COMPLETE)
     MenuItems[m++] = MENU_WIFI;                                                 // Wifi Disabled / Enabled / Portal
+#endif
     if (getItemValue(MENU_WIFI) == 1 || NetworkConnected()) {                   // Show net-dependent items if WiFi enabled, or any network (incl. Ethernet) has an IP
+#if !defined(LOXONE_COMPLETE)
         MenuItems[m++] = MENU_AUTOUPDATE;                                       // Firmware automatic update Disabled / Enabled
+#endif
+#if MQTT
         MenuItems[m++] = MENU_PAIRING;                                          // Generate PairingPin for SmartEVSE App
         MenuItems[m++] = MENU_APPSERVER;                                        // App Server (0:Disable / 1:Enable)
+#endif
     }
     MenuItems[m++] = MENU_MAX_TEMP;
     if (MainsMeter.Type && LoadBl < 2) {

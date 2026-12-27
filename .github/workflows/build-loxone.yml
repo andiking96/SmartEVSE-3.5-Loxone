@@ -1,0 +1,23 @@
+name: Build SmartEVSE Loxone compile check
+on:
+  push:
+    branches: [loxone-build]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile (all Modbus writes disabled)
+        run: python build_loxone.py --compile-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartEVSE-3.11.4-Loxone-compile-check-DO-NOT-INSTALL
+          path: BUILD_OUTPUT/**/*
+          if-no-files-found: error
