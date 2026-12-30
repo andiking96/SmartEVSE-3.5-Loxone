@@ -24,12 +24,6 @@
 .lcdmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   color:#cfd6e0;font-size:13px;text-align:center;padding:12px;white-space:pre-line;background:rgba(0,0,0,.65)}
 .lcdmsg.hide{display:none}
-.lcdctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-.lcdctl .btn{flex:1;min-width:64px;touch-action:none;user-select:none;-webkit-user-select:none;
-  -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-.lcdctl .btn.held{background:var(--acc);border-color:var(--acc);color:#fff}
-.lockline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:13px;color:var(--fg2)}
-.lockline input{width:90px}
 .connection-state{display:flex;gap:11px;align-items:center}
 .connection-state-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:23px;height:23px;border-radius:50%;background:var(--fg2);color:var(--bg2);font-weight:700}
 .connection-state[data-status="Disabled"] .connection-state-icon{display:none}
@@ -90,18 +84,8 @@
       </div>
       <div class="card" style="margin-top:14px">
         <div class="lcdwrap">
-          <canvas id="lcd" width="128" height="64"></canvas>
+          <canvas id="lcd" width="128" height="64" aria-label="LCD status"></canvas>
           <div class="lcdmsg" id="lcdmsg">Connecting&hellip;</div>
-        </div>
-        <div class="lcdctl">
-          <button class="btn" data-btn="left">Left</button>
-          <button class="btn" data-btn="middle">OK</button>
-          <button class="btn" data-btn="right">Right</button>
-        </div>
-        <div class="lockline">
-          <span id="lcd-lock-txt">Buttons locked &mdash; enter PIN</span>
-          <input type="password" id="lcd-pin" inputmode="numeric" maxlength="4" placeholder="PIN" autocomplete="off">
-          <button class="btn" id="lcd-unlock">Unlock</button>
         </div>
       </div>
       <div class="grid">
@@ -304,7 +288,6 @@ const SETTINGS_URL = DEVICE_BASE_URL + "/settings";
 const WS_URL = DEVICE_BASE_URL.replace(/^http/, "ws") + "/ws/lcd";
 const SET_TIMEZONE_URL = DEVICE_BASE_URL + "/settz";
 const REBOOT_URL = DEVICE_BASE_URL + "/reboot";
-const LCD_VERIFY_PASSWORD_URL = DEVICE_BASE_URL + "/lcd-verify-password";
 const HOME_URL = DEVICE_BASE_URL + "/";
 const UPDATE_URL = DEVICE_BASE_URL + "/update";
 const RAW_DATA_URL = HOME_URL + "?raw=1";
@@ -681,8 +664,7 @@ $("ocpp-save").onclick = function () {
 
 (function () {
   const canvas = $("lcd"), msg = $("lcdmsg"), ctx = canvas.getContext("2d");
-  const PIN_KEY = "sevse-lcd-pin";
-  let ws = null, retry = 0, retryTimer = 0, failTimer = 0, stopped = false, unlocked = false;
+  let ws = null, retry = 0, retryTimer = 0, failTimer = 0, stopped = false;
 
   function setMsg(t, err) {
     msg.textContent = t;
@@ -726,67 +708,7 @@ $("ocpp-save").onclick = function () {
     setMsg("Lost connection \u2014 retrying\u2026", retry >= 2);
     retryTimer = setTimeout(connect, 2000);
   }
-  function sendBtn(name, down) {
-    if (!unlocked) { toast("Unlock the display with its PIN first"); return; }
-    if (!ws || ws.readyState !== WebSocket.OPEN) { retry = 0; stopped = false; connect(); return; }
-    ws.send(JSON.stringify({ button: name, state: down ? 1 : 0 }));
-  }
-  
-  const pressed = new Map();
-  document.querySelectorAll(".lcdctl [data-btn]").forEach((b) => {
-    b.addEventListener("contextmenu", (e) => e.preventDefault());
-    b.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (b.setPointerCapture) { try { b.setPointerCapture(e.pointerId); } catch (err) {} }
-      b.classList.add("held");
-      pressed.set(e.pointerId, { b: b.dataset.btn, el: b, t: Date.now() });
-      sendBtn(b.dataset.btn, true);
-    });
-  });
-  const up = (e) => {
-    const p = pressed.get(e.pointerId);
-    if (!p) return;
-    pressed.delete(e.pointerId);
-    p.el.classList.remove("held");
-    const wait = Math.max(0, 300 - (Date.now() - p.t));
-    setTimeout(() => sendBtn(p.b, false), wait);
-  };
-  addEventListener("pointerup", up);
-  addEventListener("pointercancel", up);
-
-  
-  const lockline = document.querySelector(".lockline");
-  function status(t, ok) {
-    unlocked = ok;
-    lockline.classList.toggle("hidden", !!ok); // hide prompt+PIN+Unlock while unlocked
-    $("lcd-lock-txt").textContent = t;
-    $("lcd-lock-txt").style.color = ok ? "var(--ok)" : "";
-  }
-  function verify(pin, silent, init) {
-    if (!/^\d{4}$/.test(pin)) { if (!silent) toast("Enter the 4-digit PIN"); return; }
-    fetch(LCD_VERIFY_PASSWORD_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "password=" + encodeURIComponent(pin)
-    }).then((r) => r.json()).then((j) => {
-      if (j.success) {
-        status("Unlocked", true);
-        try { sessionStorage.setItem(PIN_KEY, pin); } catch (e) {}
-      } else {
-        status(init ? "Buttons locked \u2014 enter PIN" : "Wrong PIN \u2014 try again");
-        try { sessionStorage.removeItem(PIN_KEY); } catch (e) {}
-        if (!silent) toast("Incorrect PIN");
-      }
-    }).catch(() => status("PIN check failed"));
-  }
-  $("lcd-unlock").onclick = () => verify($("lcd-pin").value.trim(), false);
-  $("lcd-pin").addEventListener("keydown", (e) => { if (e.key === "Enter") verify($("lcd-pin").value.trim(), false); });
   msg.addEventListener("click", () => { if (stopped) { retry = 0; stopped = false; connect(); } });
-  let saved = "";
-  try { saved = sessionStorage.getItem(PIN_KEY) || ""; } catch (e) {}
-  if (/^\d{4}$/.test(saved)) { $("lcd-pin").value = saved; verify(saved, true); }
-  else verify("0000", true, true);   // PIN never changed (still default 0000)? auto-unlock, keep the PIN box hidden
-
   connect();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {

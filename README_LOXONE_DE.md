@@ -28,6 +28,14 @@ GitHub Actions kompiliert auf dem Zweig `loxone-build` automatisch den LAN-Prüf
 - WLAN-Fallback/Betrieb und automatische upstream-Firmware-Updates im Komplettprofil deaktiviert; die vom Original benötigte kurze WiFi-Stack-Initialisierung beim Boot bleibt. OCPP/HTTP/TLS und der vorhandene LAN-Treiber bleiben erhalten.
 - Webinterface: Loxone-Status, Ladestromanforderung, Freigabe und angeforderte Phasen; ursprüngliche Betriebs-/OCPP-/Wartungsansicht bleibt erhalten, MQTT und synthetische REST-RFID-Events fehlen im Komplettprofil.
 
+## Physisches LCD (Statusanzeige)
+Im Loxone-Build ist das LCD-Menü deaktiviert. Das Display zeigt nur drei englische Statusmeldungen, groß und zentriert:
+- **READY FOR CHARGING** (zweizeilig): kein aktiver Ladezustand, inkl. normaler Ladepause, Wartezeit und fehlender Freigabe. Kein Nachweis einer aktiven Ladefreigabe.
+- **CHARGING**: ursprünglicher Ladezustand C bzw. C1 während der Abschaltsequenz. Kein Schütznachweis und keine Messbestätigung der Ladeleistung.
+- **ERROR**: ursprüngliche Fehlerbits (außer LESS_6A = Warten auf Leistung), nicht unterstützter oder unbekannter Zustand. Fehlerdetails weiterhin über Modbus und Webinterface.
+Originale RCM- und andere Schutzfunktionen unverändert. Die lange linke Taste bleibt bei entsperrten Tasten ein lokaler OFF-Befehl; Tasten können keine Ladung mehr starten und kein Setup öffnen. LCD-Spiegel im Webinterface ohne virtuelle Menütasten. Die vorhandene Hintergrundbeleuchtung und Tasten-Sperre bleiben wirksam.
+**Wichtig:** Bestehende geprüfte NVS-Hardwarekonfiguration erhalten, nicht durch Factory Reset löschen. Einstellungen, die das vorhandene Webinterface nicht unterstützt, müssen ggf. vor dem Wechsel in einem geeigneten Service-/Original-Firmwarestand durch eine qualifizierte Person eingerichtet und geprüft werden. Keine Hardware-Autoerkennung und keine Abnahme durch die Anzeige.
+
 ## Register und Loxone-Logik
 
 Siehe `loxone_dev/REGISTER_LOXONE.csv` (0-basierte Adressen, Unit 1, keine offizielle importierbare Loxone-Vorlage). Der Miniserver ist Modbus-TCP-Client. Die offizielle Loxone-Dokumentation erklärt die gerätespezifische I/O-Konfiguration: https://www.loxone.com/dede/kb/kommunikation-mit-modbus-tcp/

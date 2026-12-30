@@ -34,6 +34,9 @@
 #include "font.cpp"
 #include "font2.cpp"
 #include <MicroOcpp.h>
+#if defined(LOXONE_COMPLETE)
+#include "loxone_lcd_status.h"
+#endif
 
 const unsigned char LCD_Flow [] = {
 0x00, 0x00, 0x98, 0xCC, 0x66, 0x22, 0x22, 0x22, 0xF2, 0xAA, 0x26, 0x2A, 0xF2, 0x22, 0x22, 0x22, 
@@ -414,6 +417,41 @@ unsigned char MenuNavCharArray(unsigned char Buttons, unsigned char Value, unsig
 }
 
 // uses buffer
+#if defined(LOXONE_COMPLETE)
+// LCD status only in the Loxone profile. Preserve state machine and RCM handling
+// in the original tasks. Keep the existing backlight and button lock behavior.
+void GLCDHelp(void) {}
+
+void GLCD(void) {
+    const auto status = loxone_lcd::classify(State, ErrorFlags);
+    if (status != loxone_lcd::Status::Ready) BacklightTimer = BACKLIGHT;
+    // Overwrite every LCD page so no old menu text remains. Use existing
+    // renderer and SPI/mirror path (no new hardware control or allocations).
+    glcd_clrln(0, 0);
+    glcd_clrln(1, 0);
+    if (const char* second = loxone_lcd::secondLine(status)) {
+        GLCD_print_buf2(2, loxone_lcd::firstLine(status));
+        GLCD_print_buf2(4, second);
+    } else {
+        glcd_clrln(2, 0);
+        GLCD_print_buf2(3, loxone_lcd::firstLine(status));
+        glcd_clrln(5, 0);
+    }
+    glcd_clrln(6, 0);
+    glcd_clrln(7, 0);
+}
+
+void GLCDMenu(uint8_t Buttons) {
+    static loxone_lcd::StopButton stop;
+    BacklightTimer = BACKLIGHT;
+    // No menu navigation or button-driven start. Retain the local OFF action.
+    if (stop.update(Buttons, millis())) setAccess(OFF);
+    // Keep the original display-reinitialization key chord, once per press.
+    if (Buttons == 0x02 && OldButtonState != 0x02) GLCD_init();
+    OldButtonState = Buttons;
+    LCDTimer = 0;
+}
+#else
 void GLCDHelp(void)                                                             // Display/Scroll helptext on LCD 
 {
   if (ScrollTimer + 5000 < millis()) {
@@ -1541,6 +1579,8 @@ void GLCDMenu(uint8_t Buttons) {
 }
 
 
+#endif // LOXONE_COMPLETE status-only LCD / original menu
+
 void GLCD_init(void) {
     delay(200);                                                                 // transients on the line could have garbled the LCD, wait 200ms then re-init.
     _A0_0;                                                                      // A0=0
@@ -1571,6 +1611,9 @@ void GLCD_init(void) {
     goto_col(0x00);                                                             // (4) Set column addr LSB
  
     st7565_command(0xAF);                                                       // (1) ON command
+#if defined(LOXONE_COMPLETE)
+    GLCD(); // Immediately restore status after startup or display reinitialization.
+#endif
 }
 
 // 62-byte BMP header for a 1-bit monochrome image of BMP_WIDTH x BMP_HEIGHT.

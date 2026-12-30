@@ -8,6 +8,9 @@ Stand: Prüfstands-Kandidat. ESP32-Build separat prüfen. Keine elektrische/Hard
 4. Wallbox-Baustein anlegen. Maximalleistung 11 kW, Mindestleistung 1,38 kW bei 6 A und umschaltbarer oder einphasiger Hardware; feste 3 Phasen 4,14 kW. Feste 1 Phase maximal 3,68 kW nominal. Die tatsächliche Stromgrenze kann niedriger sein; 230 V Nennspannung, keine präzise Watt-Regelung. Andere maximale/minimale konfigurierbare Werte bei abweichender Hardware anpassen.
 5. Baustein-Ausgänge und Eingänge nach LOXONE_WALLBOX_MAPPING.csv verbinden. Firmware-Telemetrie darf nicht zur eigenständigen Schutzabschaltung oder als Schützfeedback verwendet werden.
 
+## LCD
+Die Anzeige im Loxone-Build ist auf READY FOR CHARGING, CHARGING und ERROR reduziert. Normale Ladepausen zählen zu READY FOR CHARGING; detaillierte Freigabe-, Leistungs- und Fehlerwerte stehen im Webinterface und in den Modbus-Registern. LCD-Menü deaktiviert; lokaler OFF-Befehl per langem linken Tastendruck bei entsperrten Tasten erhalten. Vorhandene geprüfte Hardwarekonfiguration bleibt notwendig; NVS nicht löschen. 
+
 ## Native Baustein-Zuordnung
 - Tp (kW) → mal 1000, begrenzt auf 0…11000, abgerundet auf ganze Watt → Holding 112.
 - Ca → Holding 103 (0/1), ggf. durch eigene Stopp-/Fehler-/Berechtigungslogik zusätzlich eingeschränkt.
